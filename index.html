@@ -345,10 +345,15 @@ const KART = [
   { maal: "Functional Location", kilde: ["Order Functional Location", "Functional Location"], slag: "navn", valgfri: true },
   { maal: "Order System Status", kilde: "Order System Status", slag: "verdi", note: "doble mellomrom ryddes" },
   { maal: "User Field 0", kilde: "User Field 0", slag: "lik", valgfri: true },
-  // System finnes ikke i NexUs-eksporten. Det slås opp i SAP-eksporten: samme Functional Location har samme System (3 618 av 3 619).
-  { maal: "System", kilde: ["Order Functional Location", "Functional Location"], slag: "verdi", note: "System slås opp i SAP-eksporten på denne, ellers leses det ut av koden", valgfri: true },
+  // System heter «Plant Section» i NexUs (lik på 763 av 763 rader der Functional Location finnes i SAP-eksporten, og på 37 av 37 felles rader).
+  // Er kolonnen ikke med i eksporten, slås System opp i SAP-eksporten på Functional Location, ellers leses det ut av koden.
+  { maal: "System", kilde: ["Plant Section", "Order Functional Location", "Functional Location"], slag: "navn", valgfri: true,
+    note: "System slås opp i SAP-eksporten på denne, ellers leses det ut av koden", noteNaar: /functional location/i, slagNaar: "verdi" },
   { maal: "Priority", kilde: "Priority", slag: "verdi", note: "regeltabellen Prioritet" }
 ];
+// Noen merknader gjelder bare når kolonnen hentes fra en bestemt kilde (System: bare når Plant Section ikke er med)
+function kartNote(k, kildeNavn) { return k.note && (!k.noteNaar || k.noteNaar.test(kildeNavn || "")) ? k.note : ""; }
+function kartSlag(k, kildeNavn) { return k.slagNaar && k.noteNaar && k.noteNaar.test(kildeNavn || "") ? k.slagNaar : k.slag; }
 // NexUs-kolonner som ikke føres over, men som brukes til kontroll
 const KONTROLL = { "Unit for work": "kontroll av at Work er i timer (H)" };
 
@@ -790,7 +795,7 @@ function konverter() {
     if (eks != null && eks !== "") a.eks.set(eks, (a.eks.get(eks) || 0) + 1);
     if (rad != null && kol != null) { let m = merk.get(rad); if (!m) { m = {}; merk.set(rad, m); } m[kol] = { nivaa, tekst: tittel }; }
   };
-  const iEnhet = ny.finn("Unit for work");
+  const iEnhet = ny.finn("Unit for work"), iPS = ny.finn("Plant Section");
   const tidFjernet = { n: 0 }, komma = { n: 0 };
   const nokler = new Map(), ukjentKode = new Map();
   // arbeidssenter: prefiks byttes (C34 → C36), unntakene røres ikke
@@ -832,9 +837,16 @@ function konverter() {
     o[M["Operation Short Text"]] = o[M["Operation Short Text"]].split("\\,").join(",");
     o[M["Functional Location"]] = tekst(g("Functional Location"));
     o[M["User Field 0"]] = tekst(g("User Field 0"));
-    // System: slås opp på Functional Location i SAP-eksporten
+    // System: «Plant Section» når eksporten har den; ellers slås det opp på Functional Location i SAP-eksporten
     const fl = o[M["Functional Location"]], cSy = M["System"];
-    if (!fl) o[cSy] = "";
+    let ps = iPS >= 0 ? r[iPS] : null;
+    ps = ps == null ? "" : typeof ps === "number" ? String(ps).padStart(2, "0") : String(ps).trim();
+    if (ps) {
+      o[cSy] = ps;
+      const sy = S.sap && fl ? S.sap.flSystem.get(fl) : undefined;
+      if (sy !== undefined && sy !== ps) A("system-ulik", "varsel", "Plant Section i NexUs er ulik System i SAP-eksporten", "Samme Functional Location står med et annet System i SAP-eksporten. Verdien fra NexUs er brukt.", i, fl + ": NexUs " + ps + ", SAP " + sy, cSy);
+    }
+    else if (!fl) o[cSy] = "";
     else if (!S.sap) { o[cSy] = ""; A("system-uten-sap", "varsel", "System kan ikke slås opp uten SAP-eksporten", "Functional Location er ført over. System finnes ikke i NexUs-eksporten og hentes fra SAP-eksporten. Last den inn og konverter på nytt.", i, null, cSy); }
     else {
       const sy = S.sap.flSystem.get(fl);
@@ -969,8 +981,8 @@ function tegnKonv() {
     kol: MAAL.map((m, c) => {
       const kk = KART[c], ki = ny.kilde[c];
       return { navn: m.navn, bokstav: BOKSTAV(c), px: pxAv(m.bredde), h: m.type !== "t", kls: "k-" + slag[c], ckl: slag[c] === "lik" ? "" : "k-" + slag[c],
-        under: ki < 0 ? "ingen kilde" : "← " + ny.hode[ki] + (kk.note ? " · " + kk.note : ""),
-        tittel: m.navn + (ki < 0 ? ": ingen kilde i NexUs" : " ← " + ny.hode[ki] + (kk.note ? " (" + kk.note + ")" : "")) };
+        under: ki < 0 ? "ingen kilde" : "← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " · " + kartNote(kk, ny.hode[ki]) : ""),
+        tittel: m.navn + (ki < 0 ? ": ingen kilde i NexUs" : " ← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " (" + kartNote(kk, ny.hode[ki]) + ")" : "")) };
     }),
     n: k.rader.length + 1,
     celle: (i, c) => visMaal(i === 0 ? sumrad[c] : k.rader[i - 1][c], c),
@@ -1161,10 +1173,11 @@ function tegnKart() {
   let h = '<table class="t"><thead><tr><th></th><th>SAP-kolonne</th><th>Kilde i NexUs</th><th></th></tr></thead><tbody>';
   KART.forEach((k, mi) => {
     const mangler = S.ny ? S.ny.kilde[mi] < 0 : false;
-    const slag = mangler ? "tom" : k.slag;
+    const kNavn = S.ny && !mangler ? S.ny.hode[S.ny.kilde[mi]] : [].concat(k.kilde)[0], note = kartNote(k, kNavn);
+    const slag = mangler ? "tom" : kartSlag(k, kNavn);
     const navn = { lik: "kopiert", navn: "nytt navn", verdi: "oversatt", tom: "ingen kilde" }[slag];
-    h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">finnes ikke i eksporten</span>' : esc(S.ny ? S.ny.hode[S.ny.kilde[mi]] : [].concat(k.kilde)[0])) +
-      (k.note && !mangler ? '<br><span class="dim">' + esc(k.note) + "</span>" : "") + (k.antatt && !mangler ? '<br><span class="brikke antatt" title="' + esc(k.antatt) + '">antatt</span>' : "") +
+    h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">finnes ikke i eksporten</span>' : esc(kNavn)) +
+      (note && !mangler ? '<br><span class="dim">' + esc(note) + "</span>" : "") + (k.antatt && !mangler ? '<br><span class="brikke antatt" title="' + esc(k.antatt) + '">antatt</span>' : "") +
       '</td><td><span class="brikke ' + slag + '">' + navn + "</span></td></tr>";
   });
   $("kart").innerHTML = h + "</tbody></table>";
