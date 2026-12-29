@@ -1,0 +1,1870 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NexUs til SAP-eksport</title>
+<meta name="claude:search" content="Konverter som bygger en eksport fra SAP S/4HANA (NexUs) om til det gamle SAP-eksportformatet med 20 kolonner. Du laster inn to Excel-filer, ser dem som tabeller over hverandre, trykker Konverter og laster ned en samlet xlsx. Siden viser regler, ignorerte kolonner og avvik i et sidepanel.">
+<style>
+:root {
+  /* Tre ruter over hverandre, hver med sin farge: SAP (blå), konvertert (grønn), NexUs (oransje). Sidepanel til høyre. */
+  color-scheme: light;
+  --bg: #eceef2;
+  --panel: #ffffff;
+  --ink: #17202a;
+  --dim: #5b6673;
+  --line: #d3d8df;
+  --hode: #e4e7ec;
+  --sap: #1c4e8e;   --sap-bg: #e4edf8;
+  --konv: #166c46;  --konv-bg: #e1f2e8;
+  --ny: #a34f0a;    --ny-bg: #fbecd9;
+  --feil: #b3261e;  --feil-bg: #fbe6e4;
+  --varsel: #8a5d00; --varsel-bg: #fdf1cf;
+  --info: #3d5a80;  --info-bg: #e8eef5;
+  --sum: #fff7a1;
+  --valgt: #ffe9a8;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 13px/1.4 var(--font); display: flex; flex-direction: column; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--sap); outline-offset: 1px; }
+
+.topp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.topp h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.topp h1 span { color: var(--dim); font-weight: 400; }
+.slot { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--line); border-left: 4px solid var(--c); background: var(--panel); border-radius: 4px; padding: 4px 10px 4px 8px; min-width: 0; max-width: 330px; text-align: left; }
+.slot:hover { background: var(--cb); }
+.slot.lastet { border-style: solid; background: var(--cb); }
+.slot b { color: var(--c); white-space: nowrap; }
+.slot small { color: var(--dim); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.slot.sap { --c: var(--sap); --cb: var(--sap-bg); }
+.slot.ny { --c: var(--ny); --cb: var(--ny-bg); }
+.fyll { flex: 1 1 0; }
+.felt { display: flex; align-items: center; gap: 6px; color: var(--dim); white-space: nowrap; }
+.felt input, .felt select { border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; background: var(--panel); color: var(--ink); }
+#filter { width: 190px; }
+.knapp { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 5px 12px; white-space: nowrap; }
+.knapp:hover:not(:disabled) { background: var(--hode); }
+.knapp:disabled { opacity: .45; cursor: default; }
+.knapp.hoved { background: var(--konv); border-color: var(--konv); color: #fff; font-weight: 600; }
+.knapp.hoved:hover:not(:disabled) { background: #0f5435; }
+.knapp.liten { padding: 1px 7px; font-size: 12px; }
+
+.meld { padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--info-bg); color: var(--info); }
+.meld.feil { background: var(--feil-bg); color: var(--feil); }
+.meld.ok { background: var(--konv-bg); color: var(--konv); }
+
+.flate { flex: 1 1 0; min-height: 0; display: flex; }
+.ruter { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding: 8px 0 8px 16px; }
+.rute { flex: 1 1 0; min-height: 60px; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 4px; overflow: hidden; }
+.rute.sap { --c: var(--sap); --cb: var(--sap-bg); }
+.rute.konv { --c: var(--konv); --cb: var(--konv-bg); }
+.rute.ny { --c: var(--ny); --cb: var(--ny-bg); }
+.rute.stor { flex: 1 1 0 !important; }
+.ruter.en-stor .rute:not(.stor), .ruter.en-stor .skille { display: none; }
+.rhode { display: flex; align-items: center; gap: 10px; padding: 4px 8px; background: var(--cb); border-bottom: 1px solid var(--line); min-height: 30px; }
+.merke { background: var(--c); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 3px; white-space: nowrap; }
+.rhode .navn { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rhode .tall { color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rhode .forkl { display: flex; gap: 6px; align-items: center; color: var(--dim); font-size: 12px; white-space: nowrap; }
+.brikke { display: inline-block; padding: 0 6px; border-radius: 3px; border: 1px solid var(--line); font-size: 11px; line-height: 17px; white-space: nowrap; }
+.brikke.lik { background: #fff; }
+.brikke.navn { background: #e3eefc; border-color: #b9cfee; }
+.brikke.verdi { background: #d9f0e2; border-color: #a9d3ba; }
+.brikke.tom { background: repeating-linear-gradient(135deg, #fbe6e4 0 5px, #fff 5px 10px); border-color: #e9b9b4; }
+.brikke.ign { background: #eee; color: var(--dim); }
+.brikke.antatt { background: var(--varsel-bg); border-color: #e6cf8a; color: var(--varsel); }
+.rull { flex: 1 1 0; min-height: 0; overflow: auto; position: relative; }
+.tom-rute { padding: 22px 16px; color: var(--dim); max-width: 62ch; }
+.tom-rute b { color: var(--c); }
+
+table.g { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 12px/1 var(--font); font-variant-numeric: tabular-nums; }
+table.g th, table.g td { border-right: 1px solid var(--line); border-bottom: 1px solid #e6e9ee; padding: 0 6px; height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+table.g thead th { position: sticky; top: 0; z-index: 2; background: var(--hode); height: 46px; vertical-align: top; padding-top: 3px; border-bottom: 2px solid var(--c); font-weight: 600; cursor: default; }
+table.g thead th i { display: block; font-style: normal; font-weight: 400; font-size: 10px; color: var(--dim); line-height: 11px; }
+table.g thead th b { display: block; line-height: 15px; overflow: hidden; text-overflow: ellipsis; }
+table.g thead th small { display: block; font-weight: 400; font-size: 10.5px; line-height: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+table.g thead th.ign { color: var(--dim); background: #eeeff1; }
+table.g thead th.ign b { font-weight: 400; text-decoration: line-through; text-decoration-color: #b9bfc8; }
+table.g thead th.brukt small { color: var(--konv); }
+table.g thead th.k-tom small { color: var(--feil); }
+table.g .nr { position: sticky; left: 0; z-index: 1; background: var(--hode); color: var(--dim); text-align: right; font-size: 11px; }
+table.g thead th.nr { z-index: 3; }
+table.g td.h { text-align: right; }
+table.g td.ign { color: #8a929c; background: #f6f7f8; }
+table.g td.k-navn { background: #e3eefc; }
+table.g td.k-verdi { background: #d9f0e2; }
+table.g td.k-tom { background: repeating-linear-gradient(135deg, #fbe9e7 0 5px, #fff 5px 10px); }
+table.g td.m { box-shadow: inset 0 -2px 0 var(--varsel); }
+table.g td.mf { box-shadow: inset 0 -2px 0 var(--feil); background: var(--feil-bg); }
+table.g tr.sum td { background: var(--sum); font-weight: 600; }
+table.g tr.valgt td { background: var(--valgt); }
+table.g tr.valgt td.nr { background: #f2c94c; color: var(--ink); }
+table.g tbody tr:hover td:not(.nr) { filter: brightness(.96); }
+table.g tr.luft td { border: 0; padding: 0; height: auto; }
+table.g .lenket { box-shadow: inset 0 0 0 9999px rgba(255, 196, 0, .22); }
+
+.skille { height: 8px; flex: none; cursor: row-resize; position: relative; }
+.skille::after { content: ""; position: absolute; left: 45%; right: 45%; top: 3px; height: 2px; background: #b6bdc7; border-radius: 1px; }
+
+.side { flex: none; width: 400px; overflow-y: auto; padding: 8px 16px 24px 12px; }
+.side section { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; margin-bottom: 10px; }
+.side h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin: 0; padding: 7px 10px; border-bottom: 1px solid var(--line); background: var(--hode); display: flex; align-items: center; gap: 8px; }
+.side h2 .fyll { flex: 1; }
+.side .inn { padding: 8px 10px; }
+.side p { margin: 0 0 6px; }
+.side .dim { color: var(--dim); }
+.tallrad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.tallb { border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; }
+.tallb b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tallb span { color: var(--dim); font-size: 11.5px; }
+.tallb.konv b { color: var(--konv); } .tallb.ny b { color: var(--ny); } .tallb.sap b { color: var(--sap); }
+table.t { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+table.t th, table.t td { text-align: left; padding: 3px 5px; border-bottom: 1px solid #e6e9ee; vertical-align: top; }
+table.t th { color: var(--dim); font-weight: 600; font-size: 11px; }
+table.t td.h, table.t th.h { text-align: right; }
+table.t input { width: 100%; border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; font: 12px var(--mono); }
+table.t input.endret { border-color: var(--konv); background: var(--konv-bg); }
+.kode { font-family: var(--mono); font-size: 11.5px; }
+.avvik { border-left: 4px solid var(--c); background: var(--cb); border-radius: 3px; padding: 5px 8px; margin-bottom: 6px; }
+.avvik.feil { --c: var(--feil); --cb: var(--feil-bg); }
+.avvik.varsel { --c: var(--varsel); --cb: var(--varsel-bg); }
+.avvik.info { --c: var(--info); --cb: var(--info-bg); }
+.avvik .at { display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
+.avvik .at span { flex: 1; }
+.avvik .at em { font-style: normal; font-variant-numeric: tabular-nums; color: var(--c); white-space: nowrap; }
+.avvik p { margin: 2px 0 0; font-size: 12px; }
+.avvik .eks { color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.utvalg { display: flex; align-items: center; gap: 8px; background: var(--valgt); border-radius: 3px; padding: 3px 8px; margin-bottom: 6px; }
+.utvalg span { flex: 1; }
+.wcliste { max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: 3px; }
+.wcliste table.t { font-size: 11.5px; }
+.wcliste thead th { position: sticky; top: 0; background: #fff; }
+.wcliste tbody tr { cursor: pointer; }
+.wcliste tbody tr:hover { background: var(--valgt); }
+.wcliste td { white-space: nowrap; }
+.wcliste td.tk { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.rute.pims, .slot.pims { --c: #5b3a8c; --cb: #efe8f8; }
+.faner { display: inline-flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.fane { border: 0; background: var(--panel); padding: 5px 12px; white-space: nowrap; }
+.fane + .fane { border-left: 1px solid var(--line); }
+.fane.aktiv { background: var(--ink); color: #fff; font-weight: 600; }
+.valg { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+/* filteret som av/på-knapper over simuleringen */
+#sim-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: 12px; }
+#sim-bar:empty { display: none; }
+#sim-bar .ft { color: var(--dim); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+#sim-bar .linje { flex-basis: 100%; height: 0; }
+#sim-bar .fyll { flex: 1; }
+#sim-bar select { height: 22px; border: 1px solid var(--line); border-radius: 11px; padding: 0 4px; background: var(--panel); color: var(--ink); font: inherit; }
+#sim-bar .flenke { border: 0; background: none; padding: 0 2px; font: inherit; color: var(--c); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.fchip { display: inline-flex; align-items: center; gap: 4px; height: 22px; border: 1px solid #cbbbe4; background: var(--cb); border-radius: 11px; padding: 0 9px 0 3px; white-space: nowrap; }
+.fchip button { border: 0; background: none; padding: 0; height: 100%; display: inline-flex; align-items: center; gap: 5px; font: inherit; color: inherit; cursor: pointer; }
+.fchip .fk { width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--c); color: #fff; font: 700 10px/14px var(--sans, sans-serif); text-align: center; }
+.fchip .fk::before { content: "\2713"; }
+.fchip .ff { color: var(--dim); }
+.fchip.av { background: var(--panel); border-color: var(--line); color: var(--dim); }
+.fchip.av .fk { background: none; box-shadow: inset 0 0 0 1.5px #b8bec8; }
+.fchip.av .fk::before { content: ""; }
+.fchip.av .fl, .fchip.av input { text-decoration: line-through; }
+.fchip.gav:not(.gren) { opacity: .45; }
+.fchip input[type=date] { border: 0; border-bottom: 1px dotted var(--c); background: transparent; padding: 0; height: 18px; width: 7.9em; font: inherit; color: inherit; }
+.fchip input[type=date]::-webkit-calendar-picker-indicator { opacity: .55; margin-left: 0; padding: 0; cursor: pointer; }
+#sim-kode-boks > summary { cursor: pointer; color: var(--dim); margin-bottom: 4px; }
+.valg button { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 1px 9px; font-size: 12px; white-space: nowrap; }
+.valg button.aktiv { background: var(--c); border-color: var(--c); color: #fff; }
+table.g td.ja { color: var(--konv); font-weight: 600; }
+table.g td.nei { color: var(--feil); }
+table.g tr.avvik td { background: var(--varsel-bg); }
+table.g tr.nx td.nr { background: var(--ny-bg); color: var(--ny); font-weight: 600; }
+#sim-kode { width: 100%; min-height: 150px; resize: vertical; border: 1px solid var(--line); border-radius: 4px; padding: 6px; font: 11.5px/1.45 var(--mono); color: var(--ink); background: var(--panel); }
+.side select, .side input.ant { border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; background: var(--panel); max-width: 100%; }
+.side ul { margin: 4px 0 6px; padding-left: 18px; }
+@media (max-width: 900px) {
+  body { overflow: auto; }
+  .flate { flex-direction: column; flex: none; }
+  .ruter { padding: 8px 16px; height: 150vh; flex: none; }
+  .side { width: auto; padding: 0 16px 24px; overflow: visible; }
+}
+</style>
+</head>
+<body>
+
+<header class="topp">
+  <h1>NexUs <span>til</span> SAP-eksport</h1>
+  <span class="faner"><button class="fane aktiv" data-vis="konv" type="button">Konvertering</button><button class="fane" data-vis="sim" type="button">PIMS-simulering</button></span>
+  <button class="slot sap" id="slot-sap" type="button" title="Velg den vanlige SAP-eksporten (20 kolonner, låst format)">
+    <span><b>1 · SAP-eksport</b><small id="slot-sap-t">Velg fil, eller slipp den her</small></span>
+  </button>
+  <button class="slot ny" id="slot-ny" type="button" title="Velg eksporten fra NexUs (S/4HANA)">
+    <span><b>2 · NexUs-eksport</b><small id="slot-ny-t">Velg fil, eller slipp den her</small></span>
+  </button>
+  <button class="slot pims" id="slot-pims" type="button" title="Valgfri: eksport fra PIMS (Activities). Brukes som fasit i PIMS-simuleringen.">
+    <span><b>3 · PIMS-eksport</b><small id="slot-pims-t">Valgfri, til simuleringen</small></span>
+  </button>
+  <input type="file" id="fil-pims" accept=".xlsx,.xls,.XLSX" hidden>
+  <input type="file" id="fil-sap" accept=".xlsx,.xls,.XLSX" hidden>
+  <input type="file" id="fil-ny" accept=".xlsx,.xls,.XLSX" hidden>
+  <label class="felt">Filtrer <input type="search" id="filter" placeholder="ordre, tekst, status …" autocomplete="off"></label>
+  <span class="fyll"></span>
+  <label class="felt" title="Hva som skjer med radene i SAP-eksporten når de konverterte radene legges inn">Samlet fil
+    <select id="flett">
+      <option value="erstatt">SAP-rader + NexUs (NexUs vinner ved samme ordre og operasjon)</option>
+      <option value="anlegg">Bytt ut alle rader for anlegget i NexUs-filen</option>
+      <option value="bare">Bare de konverterte radene</option>
+    </select>
+  </label>
+  <button class="knapp hoved" id="konv-knapp" type="button" disabled>Konverter</button>
+  <button class="knapp" id="last-knapp" type="button" disabled>Last ned samlet xlsx</button>
+  <button class="knapp" id="side-knapp" type="button" title="Vis eller skjul panelet til høyre">Panel</button>
+</header>
+<div class="meld" id="meld" hidden></div>
+
+<main class="flate">
+  <div class="ruter" id="ruter">
+    <div class="rute sap" id="r-sap">
+      <div class="rhode"><span class="merke">1 · SAP-eksport</span><span class="navn" id="sap-navn">Låst format, fasit</span><span class="tall" id="sap-tall"></span><span class="fyll"></span><button class="knapp liten" data-stor="r-sap" type="button" title="Vis bare denne ruten">Stor</button></div>
+      <div class="rull" id="g-sap"><div class="tom-rute">Last inn den vanlige <b>SAP-eksporten</b> (den dere sender videre hver dag). Den vises her uendret, med alle rader.</div></div>
+    </div>
+    <div class="skille" id="sk-1" hidden></div>
+    <div class="rute konv" id="r-konv" hidden>
+      <div class="rhode"><span class="merke">Konvertert</span><span class="navn">NexUs i SAP-format</span><span class="tall" id="konv-tall"></span>
+        <span class="forkl"><span class="brikke lik">kopiert</span><span class="brikke navn">nytt kolonnenavn</span><span class="brikke verdi">verdi oversatt</span><span class="brikke tom">ingen kilde</span></span>
+        <span class="fyll"></span><button class="knapp liten" data-stor="r-konv" type="button" title="Vis bare denne ruten">Stor</button></div>
+      <div class="rull" id="g-konv"></div>
+    </div>
+    <div class="skille" id="sk-2"></div>
+    <div class="rute ny" id="r-ny">
+      <div class="rhode"><span class="merke">2 · NexUs</span><span class="navn" id="ny-navn">S/4HANA, slik den kommer</span><span class="tall" id="ny-tall"></span><span class="fyll"></span><button class="knapp liten" data-stor="r-ny" type="button" title="Vis bare denne ruten">Stor</button></div>
+      <div class="rull" id="g-ny"><div class="tom-rute">Last inn eksporten fra <b>NexUs</b> («Maintenance Orders and Operations»). Kolonner som ikke får plass i SAP-formatet, vises grå.</div></div>
+    </div>
+  </div>
+
+  <aside class="side" id="side">
+    <section id="s-rapport" hidden><h2>Rapport</h2><div class="inn" id="rapport"></div></section>
+    <section id="s-avvik" hidden><h2>Avvik <span class="fyll"></span><span id="avvik-n" class="dim"></span></h2><div class="inn" id="avvik"></div></section>
+    <section id="s-wc" hidden><h2>Arbeidssenter som må rettes i SAP <span class="fyll"></span><span id="wc-n" class="dim"></span></h2><div class="inn" id="wc"></div></section>
+    <section id="s-regler"><h2>Regler for verdier <span class="fyll"></span><button class="knapp liten" id="nullstill-regler" type="button" title="Tilbake til standardreglene">Tilbakestill</button><button class="knapp liten" id="kopier-regler" type="button">Kopier</button></h2><div class="inn" id="regler"></div></section>
+    <section id="s-felles" hidden><h2>Rader NexUs overskriver</h2><div class="inn" id="felles"></div></section>
+    <section id="s-ign" hidden><h2>Kolonner som ignoreres</h2><div class="inn" id="ign"></div></section>
+    <section><h2>Kolonnekart</h2><div class="inn" id="kart"></div></section>
+  </aside>
+
+  <div class="ruter" id="sim-ruter" hidden>
+    <div class="rute pims" id="r-sim">
+      <div class="rhode"><span class="merke">PIMS-simulering</span><span class="navn" id="sim-navn">Hva vises på plan?</span><span class="tall" id="sim-tall"></span><span class="fyll"></span><span class="valg" id="sim-valg"></span></div>
+      <div id="sim-bar"></div>
+      <div class="rull" id="g-sim"><div class="tom-rute">Last inn SAP-eksporten eller konverter NexUs-filen først. Simuleringen kjører PIMS-filteret på radene og viser hvilke som kommer med på planen.</div></div>
+    </div>
+  </div>
+  <aside class="side" id="sim-side" hidden>
+    <section><h2>Resultat</h2><div class="inn" id="sim-res"><p class="dim">Ingen rader å simulere ennå.</p></div></section>
+    <section id="s-sim-pims" hidden><h2>Mot PIMS-eksporten</h2><div class="inn" id="sim-pims"></div></section>
+    <section><h2>Filterkode fra PIMS <span class="fyll"></span><button class="knapp liten" id="sim-std" type="button" title="Tilbake til filteret som fulgte med">Tilbakestill</button></h2><div class="inn">
+      <p class="dim">Filteret styres med knappene over tabellen. Koden trengs bare når PIMS-filteret er endret og skal limes inn på nytt.</p>
+      <details id="sim-kode-boks"><summary>Vis koden</summary><textarea id="sim-kode" spellcheck="false" aria-label="Filterkode fra PIMS"></textarea></details>
+      <p id="sim-kode-feil" class="dim" style="margin:4px 0 8px"></p>
+      <div id="sim-felt"></div>
+    </div></section>
+  </aside>
+</main>
+
+<style id="kolstil"></style>
+<!-- SheetJS 0.18.5: fra lib/ når siden åpnes fra mappen, ellers fra cdnjs (nettversjonen) -->
+<script src="lib/xlsx.full.min.js"></script>
+<script>if (typeof XLSX === "undefined") document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>');</script>
+<script>
+"use strict";
+
+/* ============================================================
+   1. Det låste formatet (EXPORT_20261229_080819.XLSX)
+   ============================================================ */
+// type: t = tekst, n = tall (#,##0.0), d = dato uten klokkeslett. bredde = Excel-kolonnebredden i fasiten.
+const MAAL = [
+  { navn: "Order", type: "t", bredde: 10 },
+  { navn: "Activity", type: "t", bredde: 10 },
+  { navn: "Main Work Center", type: "t", bredde: 18 },
+  { navn: "Work Center", type: "t", bredde: 13 },
+  { navn: "Revision", type: "t", bredde: 10 },
+  { navn: "Planning plant", type: "t", bredde: 6 },
+  { navn: "Operation Short Text", type: "t", bredde: 42 },
+  { navn: "Location", type: "t", bredde: 10 },
+  { navn: "Order Description", type: "t", bredde: 42 },
+  { navn: "Work", type: "n", bredde: 10 },
+  { navn: "Earliest start date", type: "d", bredde: 21 },
+  { navn: "Earliest finish date", type: "d", bredde: 22 },
+  { navn: "Required End", type: "d", bredde: 14 },
+  { navn: "Op System Status", type: "t", bredde: 18 },
+  { navn: "Order User Status", type: "t", bredde: 31 },
+  { navn: "Functional Location", type: "t", bredde: 32 },
+  { navn: "Order System Status", type: "t", bredde: 50 },
+  { navn: "User Field 0", type: "t", bredde: 14 },
+  { navn: "System", type: "t", bredde: 8 },
+  { navn: "Priority", type: "t", bredde: 10 }
+];
+const M = {}; MAAL.forEach((m, i) => { M[m.navn] = i; });
+const BOKSTAV = i => { let s = ""; i++; while (i > 0) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = (i - r - 1) / 26; } return s; };
+
+/* ============================================================
+   2. Kolonnekart: hvilken NexUs-kolonne som fyller hvilken SAP-kolonne
+   slag: lik = samme navn og verdi, navn = nytt kolonnenavn, verdi = verdien oversettes, tom = ingen kilde
+   ============================================================ */
+const KART = [
+  { maal: "Order", kilde: "Order", slag: "lik" },
+  { maal: "Activity", kilde: "Operation", slag: "navn" },
+  // C34 er en tidligere kontraktør: alt som var C34 skrives som C36, unntatt C34INSP (en annen leverandør). Besluttet 29.12.2026.
+  { maal: "Main Work Center", kilde: "Main Work Center", slag: "verdi", note: "C34 → C36, regeltabellen Arbeidssenter" },
+  { maal: "Work Center", kilde: "Operation Work Center", slag: "verdi", note: "C34 → C36, regeltabellen Arbeidssenter" },
+  { maal: "Revision", kilde: "Maintenance Event/Revision", slag: "navn" },
+  { maal: "Planning plant", kilde: "Planning Plant", slag: "navn" },
+  { maal: "Operation Short Text", kilde: "Operation Description", slag: "navn" },
+  { maal: "Location", kilde: "Location", slag: "lik" },
+  { maal: "Order Description", kilde: "Description", slag: "navn" },
+  { maal: "Work", kilde: "Work", slag: "lik" },
+  { maal: "Earliest start date", kilde: "Earliest Start", slag: "verdi", note: "klokkeslettet fjernes" },
+  { maal: "Earliest finish date", kilde: "Earliest Finish", slag: "verdi", note: "klokkeslettet fjernes" },
+  // Required End = Final Due Date (bekreftet 29.12.2026)
+  { maal: "Required End", kilde: "Final Due Date", slag: "navn" },
+  { maal: "Op System Status", kilde: "Operation Subphase", slag: "verdi", note: "regeltabellen Operasjonsstatus" },
+  // Brukerstatus gjelder hele ordren: Released = ordren har PLAN, Outstanding = ikke (besluttet 29.12.2026). PIMS-filteret ser bare etter PLAN.
+  { maal: "Order User Status", kilde: "Order Status Text", slag: "verdi", note: "regeltabellen Ordrestatus: PLAN eller tom" },
+  // SAP-filens Functional Location er ordrens (lik på 37 av 37 felles rader), ikke operasjonens
+  { maal: "Functional Location", kilde: ["Order Functional Location", "Functional Location"], slag: "navn", valgfri: true },
+  { maal: "Order System Status", kilde: "Order System Status", slag: "verdi", note: "doble mellomrom ryddes" },
+  { maal: "User Field 0", kilde: "User Field 0", slag: "lik", valgfri: true },
+  // System finnes ikke i NexUs-eksporten. Det slås opp i SAP-eksporten: samme Functional Location har samme System (3 618 av 3 619).
+  { maal: "System", kilde: ["Order Functional Location", "Functional Location"], slag: "verdi", note: "slås opp i SAP-eksporten", valgfri: true },
+  { maal: "Priority", kilde: "Priority", slag: "verdi", note: "regeltabellen Prioritet" }
+];
+// NexUs-kolonner som ikke føres over, men som brukes til kontroll
+const KONTROLL = { "Unit for work": "kontroll av at Work er i timer (H)" };
+
+/* ============================================================
+   3. Verdiregler (kan endres i sidepanelet, bare i minnet)
+   ============================================================ */
+function standardRegler() {
+  return {
+    // Operation Subphase (per operasjon) -> Op System Status
+    status: {
+      "In Planning":         { n: "CRTD" },
+      "In Preparation":      { n: "REL" },
+      "Ready to Schedule":   { n: "REL" },
+      "Ready for Execution": { n: "REL" },
+      "Work in Execution":   { n: "REL" },
+      "Work Paused":         { n: "REL" },
+      "Work Finished":       { n: "CNF REL" },
+      "Technically Complete":{ n: "TECO" },   // TECO betyr Technically Complete (besluttet 29.12.2026)
+      "Closed":              { n: "CNF TECO" }
+    },
+    // Order Status Text (per ordre) -> Order User Status
+    ordre: {
+      "Outstanding": { v: "" },
+      "Released":    { v: "PLAN" },
+      // Har ordren TECO, er PLAN irrelevant og settes ikke (besluttet 29.12.2026)
+      "Technically Completed":  { v: "" },
+      "Completed for Business": { v: "", antatt: "Følger av regelen for TECO: en lukket ordre er forbi TECO, så PLAN er irrelevant. Ikke bekreftet særskilt. I SAP-eksporten har 92 % av radene på lukkede ordrer (CLSD) ikke PLAN." }
+    },
+    // Priority i NexUs -> Priority i SAP-eksporten
+    prio: {
+      // bekreftet av 21 rader som finnes i begge filer: 4-Low = U (9), 3-Medium = L (9), 1-Very high = H (2), 2-High = M (1)
+      "1-Very high": { v: "H" },
+      "2-High":      { v: "M" },
+      "3-Medium":    { v: "L" },
+      "4-Low":       { v: "U" },
+      "1-Low":       { v: "U" }    // ordretype YA05 (Overhead Maintenance) har bare denne; besluttet 29.12.2026
+    },
+    // Arbeidssenter (kol. C og D): det som begynner med «fra» får «til» i stedet; unntakene (begynner med) røres ikke
+    wc: { prefiks: { fra: "C34", til: "C36", unntak: "C34INSP" } }
+  };
+}
+// Kodene som finnes i Order System Status i fasiten
+const KJENTE_ORDREKODER = new Set("PRC SETC MANC NMAT REL CNF TECO GMPS ESTC LRRA PCNF CRTD CSER PRT MACM GMCO CLSD PPRT NTUP MSPT NCMP DSEX".split(" "));
+
+/* ============================================================
+   4. Tilstand (alt ligger i minnet, ingenting lagres)
+   ============================================================ */
+// Filteret som bestemmer hva PIMS viser på planen (mottatt 29.12.2026). Kan byttes i fanen PIMS-simulering.
+const STD_FILTER = "([OPUserStatus] LIKE '%PLAN%' AND [EndDate] >= #2026-11-23 01:00:00# AND [StartDate] <= #2027-01-10 01:00:00# AND (NOT [SystemStatus] IN ('TECO','CRTD','CNF TECO')) AND [WorkCenter] LIKE '%C36%' AND (NOT [JobStatusCodeAndDescription] IN ('99 - Cancelled')) AND [CNF] = False)";
+// Fram til 29.12.2026 hadde standardfilteret også en del for «TECO, CNF» i planperioden (Planfrys). Den er tatt ut.
+const STD_FILTER_GAMMELT = "(([OPUserStatus] LIKE '%PLAN%' AND [EndDate] >= #2026-11-23 01:00:00# AND [StartDate] <= #2027-01-10 01:00:00# AND (NOT [SystemStatus] IN ('TECO','CRTD','CNF TECO')) AND [WorkCenter] LIKE '%C36%' AND (NOT [JobStatusCodeAndDescription] IN ('99 - Cancelled')) AND [CNF] = False) OR ([SystemStatus] LIKE '%TECO, CNF%' AND [OPUserStatus] LIKE '%PLAN%' AND [PlanPeriode] = 'STU - Planfrys 26.11.2026' AND [WorkCenter] LIKE '%C36%'))";
+const S = { sap: null, ny: null, pims: null, konv: null, regler: standardRegler(), flett: "erstatt", filter: "", valgt: null, utvalg: null, samlet: null,
+  visning: "konv", sim: { kode: STD_FILTER, antatt: {}, cnf: "utled", anlegg: "", vis: "alle", kilde: "alle", av: {} }, simres: null };
+
+// Det du endrer (regler, valg for samlet fil, filterkode) huskes i nettleseren. Filene huskes ikke.
+const LAGER = "nexus_konverter_v1";
+function lagre() {
+  try {
+    // bare verdiene som avviker fra standardreglene lagres, så en rettet standardregel slår gjennom
+    const r = { status: {}, ordre: {}, prio: {} }, std = standardRegler();
+    const ulik = (gr, felt) => Object.keys(S.regler[gr]).forEach(k => {
+      const v = S.regler[gr][k][felt] || "", s0 = std[gr][k] ? (std[gr][k][felt] || "") : "";
+      if (v !== s0) r[gr][k] = v;
+    });
+    ulik("status", "n"); ulik("ordre", "v"); ulik("prio", "v");
+    const w = S.regler.wc.prefiks, w0 = std.wc.prefiks;
+    if (w.fra !== w0.fra || w.til !== w0.til || w.unntak !== w0.unntak) r.wc = { fra: w.fra, til: w.til, unntak: w.unntak };
+    localStorage.setItem(LAGER, JSON.stringify({ v: 2, regler: r, flett: S.flett, sim: { kode: S.sim.kode, antatt: S.sim.antatt, cnf2: S.sim.cnf, anlegg: S.sim.anlegg, av: S.sim.av } }));
+  } catch (e) { /* uten lagring virker siden som før */ }
+}
+function hent() {
+  let d = null;
+  try { d = JSON.parse(localStorage.getItem(LAGER) || "null"); } catch (e) { d = null; }
+  if (!d || typeof d !== "object") return;
+  const R = S.regler, r = d.regler || {};
+  const str = v => typeof v === "string";
+  // før versjon 2 ble alle verdier lagret, også standardene: den gamle standarden «PLAN» på TECO-ordrer skal ikke overleve
+  if (d.v !== 2 && r.ordre && r.ordre["Technically Completed"] === "PLAN") delete r.ordre["Technically Completed"];
+  // ... og tomme felt var «ingen regel ennå», ikke et valg: de skal ikke overstyre en regel som har kommet til siden
+  if (d.v !== 2) ["status", "prio"].forEach(gr => Object.keys(r[gr] || {}).forEach(k => { if (r[gr][k] === "") delete r[gr][k]; }));
+  Object.keys(r.status || {}).forEach(k => { if (str(r.status[k])) { if (!R.status[k]) R.status[k] = { n: "" }; R.status[k].n = r.status[k]; } });
+  Object.keys(r.ordre || {}).forEach(k => { if (str(r.ordre[k])) { if (!R.ordre[k]) R.ordre[k] = { v: "" }; R.ordre[k].v = r.ordre[k]; } });
+  Object.keys(r.prio || {}).forEach(k => { if (str(r.prio[k])) { if (!R.prio[k]) R.prio[k] = { v: "" }; R.prio[k].v = r.prio[k]; } });
+  if (r.wc && typeof r.wc === "object") ["fra", "til", "unntak"].forEach(f => { if (str(r.wc[f])) R.wc.prefiks[f] = r.wc[f]; });
+  if (["erstatt", "anlegg", "bare"].indexOf(d.flett) >= 0) S.flett = d.flett;
+  const m = d.sim || {};
+  if (str(m.kode) && m.kode.trim()) S.sim.kode = m.kode;
+  if (m.antatt && typeof m.antatt === "object") Object.keys(m.antatt).forEach(k => { if (str(m.antatt[k])) S.sim.antatt[k] = m.antatt[k]; });
+  if (m.cnf2 === "utled" || m.cnf2 === "false") S.sim.cnf = m.cnf2;
+  if (str(m.anlegg)) S.sim.anlegg = m.anlegg;
+  if (m.av && typeof m.av === "object") Object.keys(m.av).forEach(k => { if (m.av[k] === true) S.sim.av[k] = true; });
+  // et lagret gammelt standardfilter (med Planfrys-delen) byttes med det nye; datoene og av/på-valgene beholdes
+  const norm = k => k.replace(/#[^#]*#/g, "#").replace(/\s+/g, " ").trim();
+  if (norm(S.sim.kode) === norm(STD_FILTER_GAMMELT)) {
+    const d = S.sim.kode.match(/#[^#]*#/g) || []; let i = 0;
+    S.sim.kode = STD_FILTER.replace(/#[^#]*#/g, x => d[i++] || x);
+    Object.keys(S.sim.av).forEach(k => { if (k.charAt(0) === "g" || k.indexOf("0:") !== 0) delete S.sim.av[k]; });
+  }
+}
+const G = {};   // rutenettene
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tusen = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+const p2 = n => String(n).padStart(2, "0");
+const pust = () => new Promise(r => setTimeout(r, 30));
+const nf1 = new Intl.NumberFormat("nb-NO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf3 = new Intl.NumberFormat("nb-NO", { maximumFractionDigits: 3 });
+
+function meld(tekst, slag) {
+  const m = $("meld");
+  if (!tekst) { m.hidden = true; return; }
+  m.className = "meld" + (slag ? " " + slag : "");
+  m.textContent = tekst; m.hidden = false;
+}
+
+// Excel-serienummer -> deler (UTC-regning, så tidssonen i nettleseren ikke flytter datoen)
+function datoAv(v) { return new Date(Date.UTC(1899, 11, 30) + Math.round(v * 86400) * 1000); }
+function harTid(v) { return Math.abs(v - Math.round(v)) > 1e-7; }
+function fmtDato(v) {
+  if (v == null || v === "") return "";
+  if (typeof v !== "number") return String(v);
+  const d = datoAv(Math.floor(v + 1e-7));
+  return p2(d.getUTCDate()) + "." + p2(d.getUTCMonth() + 1) + "." + d.getUTCFullYear();
+}
+function fmtDatoTid(v) {
+  if (v == null || v === "") return "";
+  if (typeof v !== "number") return String(v);
+  if (!harTid(v)) return fmtDato(v);
+  const d = datoAv(v);
+  return p2(d.getUTCDate()) + "." + p2(d.getUTCMonth() + 1) + "." + d.getUTCFullYear() + " " + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds());
+}
+function visMaal(v, c) {
+  if (v == null || v === "") return "";
+  const t = MAAL[c].type;
+  if (t === "n") return typeof v === "number" ? nf1.format(v) : String(v);
+  if (t === "d") return fmtDato(v);
+  return String(v);
+}
+
+/* ============================================================
+   5. Rutenett med virtuell rulling (tåler 35 000 rader)
+   ============================================================ */
+const RH = 22;
+class Rutenett {
+  constructor(rot, navn) {
+    this.rot = rot; this.navn = navn; this.n = 0; this.kol = []; this.idx = null; this.f = -1; this.t = -1; this.tekster = null;
+    rot.innerHTML = '<table class="g"><colgroup></colgroup><thead></thead><tbody></tbody></table>';
+    this.tab = rot.firstChild; this.cg = this.tab.children[0]; this.th = this.tab.children[1]; this.tb = this.tab.children[2];
+    rot.addEventListener("scroll", () => { this.tegn(false); if (this.rullet) this.rullet(rot.scrollLeft); });
+    new ResizeObserver(() => this.tegn(true)).observe(rot);
+    this.tb.addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr && this.klikk) this.klikk(+tr.dataset.i); });
+    this.th.addEventListener("mouseover", e => { const th = e.target.closest("th[data-c]"); if (th) lenkKolonne(this.navn, +th.dataset.c); });
+    this.th.addEventListener("mouseleave", () => lenkKolonne(null));
+  }
+  // o: {kol: [{navn, bokstav, px, under, kls, tittel, h}], n, celle(i,c), ckls(i,c), ctt(i,c), rkls(i), rnr(i), nokkel(i), klikk(i)}
+  sett(o) {
+    Object.assign(this, o); this.idx = null; this.tekster = null;
+    let w = 46, cg = '<col style="width:46px">', th = '<tr><th class="nr">rad</th>';
+    this.kol.forEach((k, c) => {
+      w += k.px; cg += '<col style="width:' + k.px + 'px">';
+      th += '<th data-c="' + c + '" class="' + (k.kls || "") + '" title="' + esc(k.tittel || k.navn) + '"><i>' + esc(k.bokstav) + '</i><b>' + esc(k.navn) + '</b><small>' + esc(k.under || "") + '</small></th>';
+    });
+    this.tab.style.width = w + "px"; this.cg.innerHTML = cg; this.th.innerHTML = th + "</tr>";
+    this.tegn(true);
+  }
+  antall() { return this.idx ? this.idx.length : this.n; }
+  // rader som skal vises: null = alle, ellers liste med radindekser
+  velg(idx) { this.idx = idx; this.rot.scrollTop = 0; this.tegn(true); }
+  tekst(i) {
+    if (!this.tekster) this.tekster = new Array(this.n);
+    let s = this.tekster[i];
+    if (s === undefined) { const a = []; for (let c = 0; c < this.kol.length; c++) a.push(this.celle(i, c)); s = this.tekster[i] = a.join("\u0001").toLowerCase(); }
+    return s;
+  }
+  tegn(tving) {
+    if (!this.kol.length) return;
+    const n = this.antall(), st = this.rot.scrollTop, h = this.rot.clientHeight || 300;
+    const f = Math.max(0, Math.floor(st / RH) - 10), t = Math.min(n, Math.ceil((st + h) / RH) + 10);
+    if (!tving && f === this.f && t === this.t) return;
+    this.f = f; this.t = t;
+    const nk = this.kol.length + 1, ut = [];
+    ut.push('<tr class="luft" style="height:' + f * RH + 'px"><td colspan="' + nk + '"></td></tr>');
+    for (let p = f; p < t; p++) {
+      const i = this.idx ? this.idx[p] : p;
+      let r = '<tr data-i="' + i + '" class="' + (this.rkls ? this.rkls(i) : "") + '"><td class="nr">' + this.rnr(i) + "</td>";
+      for (let c = 0; c < this.kol.length; c++) {
+        const v = this.celle(i, c), k = this.kol[c];
+        let kl = (k.h ? "h " : "") + (k.ckl || "") + (this.ckls ? " " + this.ckls(i, c) : "");
+        const tt = this.ctt ? this.ctt(i, c) : "";
+        r += "<td" + (kl.trim() ? ' class="' + kl.trim() + '"' : "") + (tt ? ' title="' + esc(tt) + '"' : v.length > 22 ? ' title="' + esc(v) + '"' : "") + ">" + esc(v) + "</td>";
+      }
+      ut.push(r + "</tr>");
+    }
+    ut.push('<tr class="luft" style="height:' + (n - t) * RH + 'px"><td colspan="' + nk + '"></td></tr>');
+    this.tb.innerHTML = ut.join("");
+  }
+  // rull til raden med denne indeksen, hvis den er blant de viste
+  visRad(i) {
+    const p = this.idx ? this.idx.indexOf(i) : i;
+    if (p < 0 || p >= this.antall()) { this.tegn(true); return; }
+    const topp = p * RH, h = this.rot.clientHeight;
+    if (topp < this.rot.scrollTop || topp > this.rot.scrollTop + h - 80) this.rot.scrollTop = Math.max(0, topp - Math.floor(h / 3));
+    this.tegn(true);
+  }
+}
+function pxAv(bredde) { return Math.max(56, Math.round(bredde * 7.2 + 14)); }
+
+// Hold pekeren over en kolonneoverskrift: samme kolonne lyser i de andre rutene
+function lenkKolonne(rute, c) {
+  const st = $("kolstil"); const fast = st.dataset.fast || "";
+  if (rute == null || rute === "sim") { st.textContent = fast; return; }
+  let m = -1, ny = [];
+  if (rute === "ny") {
+    if (!S.ny) return;
+    const maal = S.ny.bruk[c] || [];
+    ny = [c];
+    let r = fast;
+    maal.forEach(navn => { const mi = M[navn]; r += "#g-sap tr > :nth-child(" + (mi + 2) + "), #g-konv tr > :nth-child(" + (mi + 2) + ") { box-shadow: inset 0 0 0 9999px rgba(255,196,0,.22); }"; });
+    r += "#g-ny tr > :nth-child(" + (c + 2) + ") { box-shadow: inset 0 0 0 9999px rgba(255,196,0,.22); }";
+    st.textContent = r; return;
+  }
+  m = c;
+  let r = fast + "#g-sap tr > :nth-child(" + (m + 2) + "), #g-konv tr > :nth-child(" + (m + 2) + ") { box-shadow: inset 0 0 0 9999px rgba(255,196,0,.22); }";
+  if (S.ny) { const k = S.ny.kilde[m]; if (k >= 0) r += "#g-ny tr > :nth-child(" + (k + 2) + ") { box-shadow: inset 0 0 0 9999px rgba(255,196,0,.22); }"; }
+  st.textContent = r;
+}
+
+/* ============================================================
+   6. Lesing av filene
+   ============================================================ */
+async function lesFil(fil, forventet) {
+  meld("Leser " + fil.name + " …");
+  await pust();
+  try {
+    const buf = await fil.arrayBuffer();
+    taInn(fil.name, buf, forventet);
+  } catch (e) { meld("Kunne ikke lese " + fil.name + ": " + e.message, "feil"); }
+}
+
+function taInn(navn, buf, forventet) {
+  let wb;
+  try { wb = XLSX.read(new Uint8Array(buf), { type: "array", dense: true, cellNF: true, cellText: false, cellHTML: false, cellFormula: false }); }
+  catch (e) { meld("Kunne ikke lese " + navn + " som Excel-fil: " + e.message, "feil"); return; }
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rader = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+  if (!rader.length) { meld(navn + " er tom.", "feil"); return; }
+  const hode = rader[0].map(h => h == null ? "" : String(h).trim());
+  const erSap = hode.includes("Op System Status") && hode.includes("Activity");
+  const erNy = hode.includes("Operation Subphase") || hode.includes("Operation Work Center") || hode.includes("Operation");
+  if (hode.includes("Activity No") && (hode.includes("AO Nummer") || hode.includes("System Status"))) {
+    lastPims(navn, hode, rader);
+    meld(navn + ": " + tusen(S.pims.n) + " aktiviteter fra PIMS. De brukes som fasit i fanen PIMS-simulering.", "ok");
+    if (S.visning === "sim") kjorSim();
+    return;
+  }
+  if (erSap) {
+    const feil = lastSap(navn, hode, rader);
+    if (feil) { meld(feil, "feil"); return; }
+    meld(forventet === "ny" ? navn + " er en SAP-eksport, ikke en NexUs-eksport. Den er lagt i rute 1." : "");
+  } else if (erNy) {
+    lastNy(navn, hode, rader, ws);
+    meld(forventet === "sap" ? navn + " er en NexUs-eksport, ikke den vanlige SAP-eksporten. Den er lagt i rute 2." : "");
+  } else {
+    meld("Kjenner ikke igjen " + navn + ". Første rad må ha kolonnene fra SAP-eksporten (Order, Activity, Op System Status …) eller fra NexUs (Order, Operation, Operation Subphase …).", "feil");
+    return;
+  }
+  // nye data: en gammel konvertering gjelder ikke lenger
+  S.konv = null; S.samlet = null; S.utvalg = null;
+  $("r-konv").hidden = true; $("sk-1").hidden = true;
+  ["s-rapport", "s-avvik", "s-felles"].forEach(id => { $(id).hidden = true; });
+  oppdaterKnapper(); brukFilter();
+  if (S.visning === "sim") kjorSim();
+}
+
+// PIMS-eksporten (Activities): radene som faktisk står på planen i PIMS. Grupperader og summerad har ikke AO-nummer.
+function lastPims(navn, hode, rader) {
+  const ix = n => hode.indexOf(n);
+  const iNr = ix("Activity No"), iAo = ix("AO Nummer"), iSt = ix("System Status"), iAkt = ix("Activity Status"), iWc = ix("Work Center"), iS = ix("Early Start"), iE = ix("Early Finish"), iT = ix("Title");
+  const nokler = new Map();
+  for (let i = 1; i < rader.length; i++) {
+    const r = rader[i], nr = tekst(r[iNr]).trim(), m = /^(\d+)-(\w+)$/.exec(nr);
+    if (!m || (iAo >= 0 && !tekst(r[iAo]).trim())) continue;
+    nokler.set(m[1] + "|" + m[2], { nr, status: tekst(r[iSt]), akt: iAkt >= 0 ? tekst(r[iAkt]) : "", wc: tekst(r[iWc]), start: r[iS], slutt: r[iE], tittel: iT >= 0 ? tekst(r[iT]) : "" });
+  }
+  S.pims = { navn, n: nokler.size, nokler };
+  $("slot-pims").classList.add("lastet"); $("slot-pims-t").textContent = navn;
+  // PIMS-eksporten gjelder ett anlegg: finn det fra SAP-radene, så sammenligningen ikke får med det andre anlegget
+  if (S.sap && !S.sim.anlegg) {
+    const tell = new Map();
+    nokler.forEach((v, k) => { const j = S.sap.nokler.get(k); if (j !== undefined) { const a = S.sap.rader[j][M["Planning plant"]]; tell.set(a, (tell.get(a) || 0) + 1); } });
+    let best = "", n = 0; tell.forEach((v, k) => { if (v > n) { n = v; best = k; } });
+    if (best) { S.sim.anlegg = best; lagre(); }
+  }
+}
+
+function lastSap(navn, hode, rader) {
+  const feil = [];
+  MAAL.forEach((m, i) => { if (hode[i] !== m.navn) feil.push("kolonne " + BOKSTAV(i) + " heter «" + (hode[i] || "") + "», skal hete «" + m.navn + "»"); });
+  if (hode.length > MAAL.length) feil.push("filen har " + hode.length + " kolonner, formatet har " + MAAL.length);
+  if (feil.length) return navn + " avviker fra det låste formatet: " + feil.slice(0, 4).join("; ") + (feil.length > 4 ? " …" : "");
+  const n = MAAL.length;
+  const norm = r => { const a = new Array(n); for (let c = 0; c < n; c++) { const v = r[c]; a[c] = v === undefined ? null : v; } return a; };
+  let start = 1, sumrad = null;
+  const r1 = rader[1];
+  // rad 2 i SAP-eksporten er en gul summerad: ingen ordre, bare summen av Work
+  if (r1 && (r1[0] == null || r1[0] === "") && typeof r1[M["Work"]] === "number") { sumrad = norm(r1); start = 2; }
+  const data = new Array(rader.length - start);
+  for (let i = start; i < rader.length; i++) data[i - start] = norm(rader[i]);
+  const nokler = new Map();
+  data.forEach((r, i) => nokler.set(r[0] + "|" + r[1], i));
+  // Functional Location -> System, til oppslag for NexUs-radene (det vanligste systemet når en FL har flere)
+  const flTell = new Map(), cF = M["Functional Location"], cS = M["System"];
+  data.forEach(r => { const f = r[cF]; if (!f) return; let m = flTell.get(f); if (!m) { m = new Map(); flTell.set(f, m); } const sy = r[cS] == null ? "" : r[cS]; m.set(sy, (m.get(sy) || 0) + 1); });
+  const flSystem = new Map();
+  flTell.forEach((m, f) => { let best = "", n = -1; m.forEach((v, k) => { if (v > n) { n = v; best = k; } }); flSystem.set(f, best); });
+  S.sap = { navn, rader: data, sumrad, nokler, flSystem };
+  $("slot-sap").classList.add("lastet"); $("slot-sap-t").textContent = navn;
+  $("sap-navn").textContent = navn;
+  tegnSap();
+  return null;
+}
+
+function tegnSap() {
+  const s = S.sap, av = s.sumrad ? 1 : 0;       // rad 0 i visningen er summeraden
+  if (!G.sap) { G.sap = new Rutenett($("g-sap"), "sap"); }
+  G.sap.sett({
+    kol: MAAL.map((m, c) => ({ navn: m.navn, bokstav: BOKSTAV(c), px: pxAv(m.bredde), h: m.type !== "t" })),
+    n: s.rader.length + av,
+    celle: (i, c) => visMaal(i < av ? s.sumrad[c] : s.rader[i - av][c], c),
+    rkls: i => i < av ? "sum" : (S.valgt && s.rader[i - av][0] + "|" + s.rader[i - av][1] === S.valgt ? "valgt" : ""),
+    rnr: i => i + 2,
+    klikk: i => { if (i >= av) velgNokkel(s.rader[i - av][0] + "|" + s.rader[i - av][1], "sap"); }
+  });
+  koblSideveis();
+}
+
+function lastNy(navn, hode, rader, ws) {
+  const nk = hode.length;
+  const data = new Array(rader.length - 1);
+  for (let i = 1; i < rader.length; i++) { const r = rader[i], a = new Array(nk); for (let c = 0; c < nk; c++) { const v = r[c]; a[c] = v === undefined ? null : v; } data[i - 1] = a; }
+  // «Description» står flere ganger: rett etter en Functional Location-kolonne er det beskrivelsen av den, ikke av ordren
+  const lav = hode.map((h, c) => (h === "Description" && c > 0 && /Functional Location$/.test(hode[c - 1]) ? hode[c - 1] + " " + h : h).toLowerCase());
+  // finn kolonnen på navn (første treff), også når navnet har tidssone i parentes: «Earliest Start (Europe, Berlin)»
+  const finn1 = n => { const l = n.toLowerCase(); let i = lav.indexOf(l); if (i < 0) i = lav.findIndex(h => h.startsWith(l + " (")); return i; };
+  const finn = n => { if (!Array.isArray(n)) return finn1(n); for (const x of n) { const i = finn1(x); if (i >= 0) return i; } return -1; };
+  const kilde = KART.map(k => k.kilde ? finn(k.kilde) : -1);
+  const bruk = hode.map(() => []);
+  kilde.forEach((ki, mi) => { if (ki >= 0) bruk[ki].push(KART[mi].maal); });
+  const kontroll = hode.map(h => KONTROLL[h] || "");
+  const duplikat = hode.map((h, i) => lav.indexOf(lav[i]) !== i);
+  // datokolonner: tallformatet i Excel-cellen avgjør
+  const dato = hode.map((h, c) => {
+    for (let r = 1; r < Math.min(rader.length, 60); r++) {
+      const cel = ws[r] && ws[r][c];
+      if (cel && cel.t === "n") return !!(cel.z && XLSX.SSF.is_date(cel.z)) || (!cel.z && /start|finish|date|end/i.test(h));
+    }
+    return false;
+  });
+  const px = hode.map((h, c) => {
+    let m = h.length;
+    for (let r = 0; r < Math.min(data.length, 150); r++) { const v = data[r][c]; if (v != null) m = Math.max(m, dato[c] ? 19 : String(v).length); }
+    return Math.min(300, Math.max(70, Math.round(m * 6.6 + 18)));
+  });
+  S.ny = { navn, hode, rader: data, kilde, bruk, kontroll, duplikat, dato, px, finn };
+  // regeltabellene: ta med verdier som finnes i filen, men som ikke har regel
+  oppdagVerdier();
+  $("slot-ny").classList.add("lastet"); $("slot-ny-t").textContent = navn;
+  $("ny-navn").textContent = navn;
+  tegnNy(); tegnRegler(); tegnIgnorert();
+}
+
+// Verdier som står i NexUs-filen, men som ikke har regel ennå, legges til i regeltabellene som «ny»
+function oppdagVerdier() {
+  const ny = S.ny; if (!ny) return;
+  const iSub = ny.finn("Operation Subphase"), iPri = ny.finn("Priority"), iOrd = ny.finn("Order Status Text");
+  ny.rader.forEach(r => {
+    if (iSub >= 0) { const v = tekst(r[iSub]).trim(); if (v && !S.regler.status[v]) S.regler.status[v] = { n: "", ny: true }; }
+    if (iPri >= 0) { const v = tekst(r[iPri]).trim(); if (v && !S.regler.prio[v]) S.regler.prio[v] = { v: "", ny: true }; }
+    if (iOrd >= 0) { const v = tekst(r[iOrd]).trim(); if (v && !S.regler.ordre[v]) S.regler.ordre[v] = { v: "", ny: true }; }
+  });
+}
+
+function nyVis(v, c) {
+  if (v == null) return "";
+  if (typeof v === "number") return S.ny.dato[c] ? fmtDatoTid(v) : nf3.format(v);
+  return String(v);
+}
+function tegnNy() {
+  const s = S.ny;
+  if (!G.ny) G.ny = new Rutenett($("g-ny"), "ny");
+  G.ny.sett({
+    kol: s.hode.map((h, c) => {
+      const b = s.bruk[c];
+      const under = b.length ? "→ " + b.join(", ") : s.kontroll[c] ? "bare kontroll" : s.duplikat[c] ? "ignoreres (står to ganger)" : "ignoreres";
+      return { navn: h, bokstav: BOKSTAV(c), px: s.px[c], under, kls: b.length ? "brukt" : "ign", ckl: b.length ? "" : "ign", h: typeof (s.rader[0] || [])[c] === "number",
+        tittel: h + (b.length ? " → " + b.join(", ") : " (ignoreres)") };
+    }),
+    n: s.rader.length,
+    celle: (i, c) => nyVis(s.rader[i][c], c),
+    rkls: i => S.valgt && nyNokkel(i) === S.valgt ? "valgt" : "",
+    rnr: i => i + 2,
+    klikk: i => velgNokkel(nyNokkel(i), "ny")
+  });
+}
+function nyNokkel(i) { const s = S.ny, r = s.rader[i]; return tekst(r[s.kilde[M["Order"]]]) + "|" + aktivitet(r[s.kilde[M["Activity"]]]); }
+
+/* ============================================================
+   7. Konverteringen
+   ============================================================ */
+function tekst(v) { return v == null ? "" : String(v); }
+function aktivitet(v) { return typeof v === "number" ? String(v).padStart(4, "0") : tekst(v); }
+
+function konverter() {
+  const ny = S.ny, R = S.regler, nM = MAAL.length;
+  const K = ny.kilde;
+  const ut = new Array(ny.rader.length), merk = new Map();
+  const avvik = new Map();
+  const A = (id, nivaa, tittel, forkl, rad, eks, kol) => {
+    let a = avvik.get(id);
+    if (!a) { a = { id, nivaa, tittel, forkl, rader: [], eks: new Map() }; avvik.set(id, a); }
+    if (rad != null && a.rader[a.rader.length - 1] !== rad) a.rader.push(rad);
+    if (eks != null && eks !== "") a.eks.set(eks, (a.eks.get(eks) || 0) + 1);
+    if (rad != null && kol != null) { let m = merk.get(rad); if (!m) { m = {}; merk.set(rad, m); } m[kol] = { nivaa, tekst: tittel }; }
+  };
+  const iEnhet = ny.finn("Unit for work");
+  const tidFjernet = { n: 0 }, komma = { n: 0 };
+  const nokler = new Map(), ukjentKode = new Map();
+  // arbeidssenter: prefiks byttes (C34 → C36), unntakene røres ikke
+  const wcR = R.wc.prefiks, wcUnntak = (wcR.unntak || "").split(" ").filter(Boolean), wcListe = [];
+  if (S.sap && !S.sap.wcSett) { S.sap.wcSett = new Set(); S.sap.rader.forEach(x => { S.sap.wcSett.add(x[M["Main Work Center"]]); S.sap.wcSett.add(x[M["Work Center"]]); }); }
+  const sapWc = S.sap ? S.sap.wcSett : null;
+
+  // kolonner som mangler helt i NexUs-filen
+  KART.forEach((k, mi) => { if (K[mi] < 0 && !k.valgfri) A("mangler-" + mi, "feil", "Kolonnen «" + [].concat(k.kilde)[0] + "» mangler i NexUs-filen", "«" + k.maal + "» blir tom på alle rader. Legg kolonnen til i eksporten fra NexUs."); });
+
+  for (let i = 0; i < ny.rader.length; i++) {
+    const r = ny.rader[i], o = new Array(nM);
+    const g = navn => { const k = K[M[navn]]; return k >= 0 ? r[k] : null; };
+
+    // rene tekstkolonner
+    o[M["Order"]] = tekst(g("Order")).trim();
+    o[M["Activity"]] = aktivitet(g("Activity"));
+    o[M["Main Work Center"]] = tekst(g("Main Work Center"));
+    o[M["Work Center"]] = tekst(g("Work Center"));
+    [M["Main Work Center"], M["Work Center"]].forEach(c => {
+      const v = o[c];
+      if (!wcR.fra || !wcR.til || v.indexOf(wcR.fra) !== 0) return;
+      if (wcUnntak.some(u => v.indexOf(u) === 0)) { A("wc-unntak", "info", "Arbeidssenter som ikke endres (unntak)", "Står som unntak i regeltabellen Arbeidssenter og er ført over uendret.", i, v, null); return; }
+      const til = wcR.til + v.slice(wcR.fra.length);
+      o[c] = til; wcListe.push({ rad: i, kol: c, fra: v, til });
+      A("wc-byttet", "info", "Arbeidssenter endret fra " + wcR.fra + " til " + wcR.til, "Arbeidssenteret står med " + wcR.fra + " i NexUs og er skrevet som " + wcR.til + " i den konverterte filen. Hele listen med AO og operasjon står under «Arbeidssenter som må rettes i SAP».", i, v + " → " + til, c);
+      if (sapWc && !sapWc.has(til)) A("wc-ukjent", "varsel", "Nytt arbeidssenter finnes ikke i SAP-eksporten", "Navnet som kom ut av byttet, er ikke brukt på noen rad i SAP-eksporten. Sjekk at det er et arbeidssenter dere har.", i, v + " → " + til, c);
+    });
+    o[M["Revision"]] = tekst(g("Revision"));
+    o[M["Planning plant"]] = tekst(g("Planning plant"));
+    o[M["Operation Short Text"]] = tekst(g("Operation Short Text"));
+    // NexUs-eksporten skriver «\,» for komma. 16 av tekstene finnes i SAP-eksporten med vanlig komma, så skråstreken fjernes.
+    [M["Order Description"], M["Operation Short Text"]].forEach(c => {
+      const v = tekst(r[K[c]]);
+      if (v.indexOf("\\,") >= 0) { A("skraastrek", "info", "«\\,» rettet til komma", "NexUs-eksporten setter omvendt skråstrek foran komma. Den er fjernet. Tekster som var 40 tegn med skråstreken, har mistet siste tegn allerede i NexUs.", i, v, c); komma.n++; }
+    });
+    o[M["Location"]] = tekst(g("Location"));
+    o[M["Order Description"]] = tekst(g("Order Description")).split("\\,").join(",");
+    o[M["Operation Short Text"]] = o[M["Operation Short Text"]].split("\\,").join(",");
+    o[M["Functional Location"]] = tekst(g("Functional Location"));
+    o[M["User Field 0"]] = tekst(g("User Field 0"));
+    // System: slås opp på Functional Location i SAP-eksporten
+    const fl = o[M["Functional Location"]], cSy = M["System"];
+    if (!fl) o[cSy] = "";
+    else if (!S.sap) { o[cSy] = ""; A("system-uten-sap", "varsel", "System kan ikke slås opp uten SAP-eksporten", "System finnes ikke i NexUs-eksporten og hentes fra SAP-eksporten. Last den inn og konverter på nytt.", i, null, cSy); }
+    else { const sy = S.sap.flSystem.get(fl); if (sy === undefined) { o[cSy] = ""; A("system-ukjent", "varsel", "System ikke funnet for Functional Location", "SAP-eksporten har ingen rad med samme Functional Location, så System står tom på disse radene.", i, fl, cSy); } else o[cSy] = sy; }
+
+    // Work: tall i timer
+    let w = g("Work");
+    if (typeof w === "string") { const p = parseFloat(w.replace(/\s/g, "").replace(",", ".")); w = isFinite(p) ? p : null; }
+    if (w == null) { w = 0; A("work-tom", "varsel", "Work er tom", "Satt til 0, fordi SAP-formatet alltid har et tall.", i, null, M["Work"]); }
+    o[M["Work"]] = w;
+    if (iEnhet >= 0) {
+      const e = tekst(r[iEnhet]).trim();
+      if (e && e !== "H") A("enhet", "feil", "Work har annen enhet enn timer", "SAP-formatet har ingen enhetskolonne og regner alt som timer. Tallet er ført over uendret.", i, e, M["Work"]);
+      else if (!e && w !== 0) A("enhet-tom", "varsel", "Work har tall, men ingen enhet", "Ført over som timer.", i, null, M["Work"]);
+    }
+    if (w === 9999) A("work-9999", "info", "Work er 9999", "Ser ut som en plassholder, ikke et estimat. Ført over uendret.", i, o[0] + "-" + o[1], M["Work"]);
+
+    // datoer: klokkeslettet fjernes
+    [["Earliest start date"], ["Earliest finish date"], ["Required End"]].forEach(([navn]) => {
+      const v = g(navn), c = M[navn];
+      if (v == null || v === "") { o[c] = null; return; }
+      if (typeof v === "number") { if (harTid(v)) tidFjernet.n++; o[c] = Math.floor(v + 1e-7); return; }
+      const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(String(v));
+      if (m) { o[c] = Math.round((Date.UTC(+m[3], +m[2] - 1, +m[1]) - Date.UTC(1899, 11, 30)) / 86400000); return; }
+      o[c] = null; A("dato", "feil", "Dato kunne ikke leses", "Cellen er tom i den konverterte filen.", i, String(v), c);
+    });
+
+    // status: Operation Subphase oversettes til Op System Status
+    const sub = tekst(g("Op System Status")).trim();
+    const rs = R.status[sub];
+    if (!sub) { o[M["Op System Status"]] = ""; A("sub-tom", "feil", "Operation Subphase er tom", "Op System Status blir tom.", i, null, M["Op System Status"]); }
+    else if (!rs || !rs.n) { o[M["Op System Status"]] = ""; A("sub-ukjent", "feil", "Operation Subphase uten regel", "Legg inn koden i regeltabellen Operasjonsstatus.", i, sub, M["Op System Status"]); }
+    else o[M["Op System Status"]] = rs.n;
+    const ordre = o[0];
+
+    // Order User Status: ordrens status i NexUs avgjør om ordren har PLAN
+    const cO = M["Order User Status"];
+    if (K[cO] < 0) o[cO] = "";
+    else {
+      const os = tekst(g("Order User Status")).trim(), ro = R.ordre[os];
+      if (!os) { o[cO] = ""; A("ordre-tom", "varsel", "Order Status Text er tom", "Order User Status blir tom, altså uten PLAN.", i, null, cO); }
+      else if (!ro || ro.ny) { o[cO] = ""; A("ordre-ukjent", "feil", "Order Status Text uten regel", "Legg inn verdien i regeltabellen Ordrestatus. Skal den være uten PLAN, skriv noe i feltet og slett det igjen.", i, os, cO); }
+      else o[cO] = ro.v;
+    }
+
+    // Order System Status: samme koder, doble mellomrom ryddes
+    const oss = tekst(g("Order System Status")).trim().split(/\s+/).filter(Boolean).join(" ");
+    o[M["Order System Status"]] = oss;
+    if (oss.endsWith("*")) A("avkuttet", "varsel", "Order System Status er kuttet av NexUs", "NexUs viser bare de første 40 tegnene og setter * til slutt. De siste kodene mangler. Ført over som den står.", i, oss, M["Order System Status"]);
+    oss.replace(/\*/g, "").split(" ").forEach(k => { if (k && !KJENTE_ORDREKODER.has(k)) ukjentKode.set(k, (ukjentKode.get(k) || 0) + 1); });
+
+    // prioritet
+    const pr = tekst(g("Priority")).trim();
+    if (!pr) o[M["Priority"]] = "";
+    else { const rp = R.prio[pr]; if (!rp || !rp.v) { o[M["Priority"]] = ""; A("prio-ukjent", "feil", "Priority uten regel", "Legg inn bokstaven i regeltabellen Prioritet.", i, pr, M["Priority"]); } else o[M["Priority"]] = rp.v; }
+
+    // kontroller på den ferdige raden
+    if (!/^\d{8}$/.test(ordre)) A("ordre-lengde", "info", "Ordrenummer med annet enn 8 siffer", "SAP-eksporten har bare 8-sifrede ordrenummer. NexUs lager nye ordre med 9 siffer. Ført over uendret.", i, ordre.length + " siffer", 0);
+    if (!o[M["Operation Short Text"]]) A("optekst-tom", "info", "Operation Description er tom", "Tom i 265 rader i SAP-eksporten også.", i, ordre + "-" + o[1], M["Operation Short Text"]);
+    [["Order Description"], ["Operation Short Text"]].forEach(([navn]) => {
+      const c = M[navn], v = o[c];
+      if (v.length > 40) A("lang-tekst", "varsel", "Tekst lengre enn 40 tegn", "SAP-eksporten har aldri mer enn 40 tegn i tekstfeltene.", i, v, c);
+    });
+    const nk = ordre + "|" + o[1];
+    // NexUs-en de har nå er en kurs-sandkasse: ett enkelt slikt tilfelle overses (besluttet 29.12.2026), flere er en feil (se under løkken)
+    if (nokler.has(nk)) A("dobbel", "info", "Samme ordre og operasjon står to ganger", "Begge radene er med i den konverterte filen. Ett enkelt tilfelle regnes som rusk fra kurs-sandkassen i NexUs og overses.", i, ordre + "-" + o[1], 0);
+    nokler.set(nk, i);
+    ut[i] = o;
+  }
+
+  const dob = avvik.get("dobbel");
+  if (dob && dob.rader.length > 1) {
+    dob.nivaa = "feil"; dob.forkl = "Alle radene er med i den konverterte filen. SAP-eksporten har aldri samme ordre og operasjon to ganger, så dette må avklares før filen sendes.";
+    dob.rader.forEach(rad => { const m = merk.get(rad); if (m && m[0]) m[0].nivaa = "feil"; });
+  }
+  if (ukjentKode.size) {
+    const a = { id: "nye-koder", nivaa: "info", tittel: "Nye koder i Order System Status", forkl: "Disse kodene finnes ikke i SAP-eksporten. Ført over uendret.", rader: [], eks: ukjentKode };
+    avvik.set(a.id, a);
+  }
+  // målkolonner uten kilde
+  const uten = KART.filter((k, mi) => K[mi] < 0 && k.valgfri).map(k => k.maal);
+  if (uten.length) avvik.set("uten-kilde", { id: "uten-kilde", nivaa: "varsel", tittel: "Kolonner uten kilde i NexUs: " + uten.join(", "), forkl: "Kolonnene finnes ikke i NexUs-eksporten og står tomme på alle rader. Kan de legges til i eksporten fra NexUs, tas de med automatisk.", rader: [], eks: new Map(), alle: true });
+  avvik.set("bare-plan", { id: "bare-plan", nivaa: "info", tittel: "Order User Status er bare PLAN eller tom", forkl: "SAP-eksporten har flere ord, for eksempel «RDOP PLAN MLTI». Her settes bare det PIMS-filteret ser etter. De andre ordene har ingen kilde i NexUs.", rader: [], eks: new Map(), alle: true });
+
+  // tellinger
+  const kolTall = ny.hode.map((h, c) => { let n = 0; for (let i = 0; i < ny.rader.length; i++) { const v = ny.rader[i][c]; if (v != null && v !== "") n++; } return n; });
+  const sumWork = ut.reduce((s, r) => s + r[M["Work"]], 0);
+  S.konv = { rader: ut, merk, avvik: Array.from(avvik.values()), kolTall, tidFjernet: tidFjernet.n, sum: Math.round(sumWork * 1000) / 1000, nokler, wc: wcListe };
+  S.samlet = null;
+}
+
+// Den samlede filen: radene fra SAP-eksporten og de konverterte, sortert som fasiten (ordre, operasjon)
+function flett() {
+  const sap = S.sap ? S.sap.rader : [], konv = S.konv.rader, modus = S.flett;
+  let behold = [], erstattet = 0, fjernet = 0;
+  if (modus === "bare") { fjernet = sap.length; }
+  else if (modus === "anlegg") {
+    const anlegg = new Set(konv.map(r => r[M["Planning plant"]]));
+    for (const r of sap) { if (anlegg.has(r[M["Planning plant"]])) fjernet++; else behold.push(r); }
+  } else {
+    const nk = S.konv.nokler;
+    for (const r of sap) { if (nk.has(r[0] + "|" + r[1])) erstattet++; else behold.push(r); }
+  }
+  const alle = behold.concat(konv);
+  const tall = s => { const n = Number(s); return isFinite(n) ? n : Infinity; };
+  alle.sort((a, b) => tall(a[0]) - tall(b[0]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const sum = Math.round(alle.reduce((s, r) => s + (typeof r[M["Work"]] === "number" ? r[M["Work"]] : 0), 0) * 1000) / 1000;
+  S.samlet = { rader: alle, sum, sapInn: sap.length, beholdt: behold.length, erstattet, fjernet, lagtTil: konv.length };
+  return S.samlet;
+}
+
+/* ============================================================
+   8. Visning av det konverterte og rapporten
+   ============================================================ */
+function tegnKonv() {
+  const k = S.konv, ny = S.ny;
+  const sumrad = MAAL.map((m, c) => c === M["Work"] ? k.sum : m.type === "d" ? null : "");
+  if (!G.konv) G.konv = new Rutenett($("g-konv"), "konv");
+  const slag = KART.map((kk, mi) => ny.kilde[mi] < 0 ? "tom" : kk.slag);
+  G.konv.sett({
+    kol: MAAL.map((m, c) => {
+      const kk = KART[c], ki = ny.kilde[c];
+      return { navn: m.navn, bokstav: BOKSTAV(c), px: pxAv(m.bredde), h: m.type !== "t", kls: "k-" + slag[c], ckl: slag[c] === "lik" ? "" : "k-" + slag[c],
+        under: ki < 0 ? "ingen kilde" : "← " + ny.hode[ki] + (kk.note ? " · " + kk.note : ""),
+        tittel: m.navn + (ki < 0 ? ": ingen kilde i NexUs" : " ← " + ny.hode[ki] + (kk.note ? " (" + kk.note + ")" : "")) };
+    }),
+    n: k.rader.length + 1,
+    celle: (i, c) => visMaal(i === 0 ? sumrad[c] : k.rader[i - 1][c], c),
+    ckls: (i, c) => { if (i === 0) return ""; const m = k.merk.get(i - 1); return m && m[c] ? (m[c].nivaa === "feil" ? "mf" : "m") : ""; },
+    ctt: (i, c) => { if (i === 0) return ""; const m = k.merk.get(i - 1); return m && m[c] ? m[c].tekst : ""; },
+    rkls: i => i === 0 ? "sum" : (S.valgt && k.rader[i - 1][0] + "|" + k.rader[i - 1][1] === S.valgt ? "valgt" : ""),
+    rnr: i => i + 2,
+    klikk: i => { if (i > 0) velgNokkel(k.rader[i - 1][0] + "|" + k.rader[i - 1][1], "konv"); }
+  });
+  koblSideveis();
+  $("r-konv").hidden = false; $("sk-1").hidden = false;
+  if (G.sap) G.konv.rot.scrollLeft = G.sap.rot.scrollLeft;
+}
+
+// Rader med samme ordre og operasjon i SAP-eksporten og NexUs-filen: hva endrer NexUs? Én linje per endret celle.
+function sammenlign() {
+  const k = S.konv, sap = S.sap, ut = { par: [], endret: 0, kol: MAAL.map(() => ({ like: 0, ulike: 0, eks: "" })), linjer: [] };
+  if (!sap) return ut;
+  k.rader.forEach((r, i) => { const j = sap.nokler.get(r[0] + "|" + r[1]); if (j !== undefined) ut.par.push([i, j]); });
+  ut.par.forEach(([i, j]) => {
+    let noe = false;
+    for (let c = 2; c < MAAL.length; c++) {
+      const a = sap.rader[j][c], b = k.rader[i][c], na = a == null ? "" : a, nb = b == null ? "" : b;
+      if (na === nb) { ut.kol[c].like++; continue; }
+      const va = visMaal(a, c), vb = visMaal(b, c);
+      ut.kol[c].ulike++; noe = true;
+      if (!ut.kol[c].eks) ut.kol[c].eks = (va || "tom") + " → " + (vb || "tom");
+      ut.linjer.push([k.rader[i][0], k.rader[i][1], MAAL[c].navn, va, vb, k.rader[i][M["Operation Short Text"]]]);
+    }
+    if (noe) ut.endret++;
+  });
+  return ut;
+}
+// Hvor mye av anlegget i SAP-eksporten NexUs-filen tar over (anlegg = Planning plant i de konverterte radene)
+function anleggTall() {
+  const k = S.konv, sap = S.sap, cP = M["Planning plant"];
+  const an = Array.from(new Set(k.rader.map(r => r[cP]))).filter(Boolean).sort();
+  let iSap = 0, overskrevet = 0;
+  sap.rader.forEach(r => { if (an.indexOf(r[cP]) >= 0) iSap++; if (k.nokler.has(r[0] + "|" + r[1])) overskrevet++; });
+  const igjen = S.flett === "erstatt" ? iSap - overskrevet : 0;
+  return { an, iSap, overskrevet, igjen, nye: k.rader.length - k.sml.par.length, endret: k.sml.endret, samlet: igjen + k.rader.length };
+}
+function endringerSomXlsx() {
+  const k = S.konv, t = anleggTall();
+  const ark = XLSX.utils.aoa_to_sheet([["AO", "Operasjon", "Kolonne", "I SAP-eksporten", "Fra NexUs (konvertert)", "Operasjonstekst"]].concat(k.sml.linjer.map(l => l.map(v => String(v == null ? "" : v)))));
+  ark["!cols"] = [11, 10, 22, 34, 34, 42].map(w => ({ wch: w }));
+  const opp = XLSX.utils.aoa_to_sheet([["SAP-eksport", S.sap.navn || ""], ["NexUs-fil", S.ny.navn || ""], ["Anlegg", t.an.join(", ")],
+    ["Rader for anlegget i SAP-eksporten", t.iSap], ["Overskrevet av NexUs", t.overskrevet], ["  herav endret i minst én kolonne", t.endret], ["Står igjen fra SAP-eksporten", t.igjen],
+    ["Nye fra NexUs", t.nye], ["Anlegget i den samlede filen", t.samlet]].concat([[], ["Kolonne", "Like", "Ulike"]], MAAL.slice(2).map((m, i) => [m.navn, k.sml.kol[i + 2].like, k.sml.kol[i + 2].ulike])));
+  opp["!cols"] = [{ wch: 36 }, { wch: 44 }, { wch: 10 }];
+  const bok = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(bok, opp, "Oppsummering"); XLSX.utils.book_append_sheet(bok, ark, "Endrede celler");
+  return new Blob([XLSX.write(bok, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+function tegnRapport() {
+  const k = S.konv, ny = S.ny, f = S.samlet || flett();
+  k.sml = sammenlign();
+  const nR = ny.rader.length, nK = ny.hode.length;
+  let brukt = 0, ign = 0, nBrukt = 0, nIgn = 0;
+  ny.hode.forEach((h, c) => { if (ny.bruk[c].length) { brukt += k.kolTall[c]; nBrukt++; } else { ign += k.kolTall[c]; nIgn++; } });
+  let fylt = 0; k.rader.forEach(r => r.forEach(v => { if (v != null && v !== "") fylt++; }));
+  const utenKilde = KART.filter((kk, mi) => ny.kilde[mi] < 0).length;
+  const nFeil = k.avvik.filter(a => a.nivaa === "feil").length, nVarsel = k.avvik.filter(a => a.nivaa === "varsel").length;
+  let h = '<div class="tallrad">' +
+    '<div class="tallb ny"><b>' + tusen(brukt + ign) + '</b><span>datapunkter i NexUs-filen</span></div>' +
+    '<div class="tallb konv"><b>' + tusen(brukt) + '</b><span>konvertert, fra ' + nBrukt + ' kolonner</span></div>' +
+    '<div class="tallb"><b>' + tusen(ign) + '</b><span>ignorert, i ' + nIgn + ' kolonner</span></div></div>';
+  h += '<table class="t"><tbody>' +
+    '<tr><td>NexUs-filen</td><td class="h">' + tusen(nR) + ' rader × ' + nK + ' kolonner, ' + tusen(nR * nK - brukt - ign) + ' tomme celler</td></tr>' +
+    '<tr><td>Konverterte rader</td><td class="h">' + tusen(k.rader.length) + '</td></tr>' +
+    '<tr><td>Celler med innhold i det konverterte</td><td class="h">' + tusen(fylt) + ' av ' + tusen(k.rader.length * MAAL.length) + '</td></tr>' +
+    '<tr><td>SAP-kolonner uten kilde i NexUs</td><td class="h">' + utenKilde + ' av ' + MAAL.length + '</td></tr>' +
+    '<tr><td>Arbeidssenter endret ' + esc(S.regler.wc.prefiks.fra) + ' → ' + esc(S.regler.wc.prefiks.til) + '</td><td class="h">' + tusen(new Set(k.wc.map(x => x.rad)).size) + ' rader</td></tr>' +
+    '<tr><td>Klokkeslett fjernet fra datoer</td><td class="h">' + tusen(k.tidFjernet) + '</td></tr>' +
+    '<tr><td>Sum Work i det konverterte</td><td class="h">' + nf1.format(k.sum) + ' t</td></tr>' +
+    '<tr><td>Avvik</td><td class="h">' + nFeil + ' feil, ' + nVarsel + ' advarsler</td></tr>' +
+    '</tbody></table>';
+  h += '<p style="margin-top:8px"><b>Samlet fil:</b> ' + tusen(f.rader.length) + ' rader, sum Work ' + nf1.format(f.sum) + ' t.</p><p class="dim">';
+  if (!S.sap) h += 'Ingen SAP-eksport er lastet inn, så filen får bare de konverterte radene.';
+  else if (S.flett === "bare") h += 'Bare de ' + tusen(f.lagtTil) + ' konverterte radene. De ' + tusen(f.sapInn) + ' radene i SAP-eksporten er ikke med.';
+  else if (S.flett === "anlegg") h += tusen(f.beholdt) + ' rader fra SAP-eksporten + ' + tusen(f.lagtTil) + ' konverterte. ' + tusen(f.fjernet) + ' SAP-rader for samme anlegg er tatt ut.';
+  else h += tusen(f.beholdt) + ' rader fra SAP-eksporten + ' + tusen(f.lagtTil) + ' konverterte. ' + tusen(f.erstattet) + ' SAP-rader med samme ordre og operasjon er byttet ut.';
+  h += '</p>';
+  if (S.sap) {
+    const t = anleggTall(), pst = (a, b) => b ? " (" + nf1.format(100 * a / b) + " %)" : "";
+    h += '<p style="margin-top:8px"><b>Anlegg ' + esc(t.an.join(", ")) + ':</b> hva NexUs tar over fra SAP-eksporten</p><table class="t" id="anlegg-tall"><tbody>' +
+      '<tr><td>Rader for anlegget i SAP-eksporten</td><td class="h">' + tusen(t.iSap) + '</td></tr>' +
+      '<tr><td>Overskrevet av NexUs (samme ordre og operasjon)</td><td class="h">' + tusen(t.overskrevet) + pst(t.overskrevet, t.iSap) + '</td></tr>' +
+      '<tr><td class="dim">&nbsp;&nbsp;herav endret i minst én kolonne</td><td class="h">' + tusen(t.endret) + '</td></tr>' +
+      '<tr><td>Står igjen fra SAP-eksporten (ikke i NexUs-filen)</td><td class="h">' + tusen(t.igjen) + pst(t.igjen, t.iSap) + '</td></tr>' +
+      '<tr><td>Nye fra NexUs (finnes ikke i SAP-eksporten)</td><td class="h">' + tusen(t.nye) + '</td></tr>' +
+      '<tr><td><b>Anlegget i den samlede filen</b></td><td class="h"><b>' + tusen(t.samlet) + '</b></td></tr></tbody></table>' +
+      '<p class="dim">Radene som står igjen, har status og datoer fra SAP-eksporten. Hva NexUs endret på de overskrevne radene, står under «Rader NexUs overskriver».</p>';
+  }
+  $("rapport").innerHTML = h; $("s-rapport").hidden = false;
+
+  // avvik
+  const rekke = { feil: 0, varsel: 1, info: 2 };
+  const liste = k.avvik.slice().sort((a, b) => rekke[a.nivaa] - rekke[b.nivaa] || b.rader.length - a.rader.length);
+  let a = "";
+  if (S.utvalg) a += '<div class="utvalg"><span>Viser ' + tusen(S.utvalg.rader.length) + ' rader: ' + esc(S.utvalg.tittel) + '</span><button class="knapp liten" data-utvalg="" type="button">Vis alle</button></div>';
+  liste.forEach(v => {
+    const eks = Array.from(v.eks.entries()).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([e, n]) => esc(e) + (n > 1 ? " (" + n + ")" : "")).join(" · ");
+    const n = v.alle ? "alle rader" : v.rader.length ? tusen(v.rader.length) + (v.rader.length === 1 ? " rad" : " rader") : "";
+    a += '<div class="avvik ' + v.nivaa + '"><div class="at"><span>' + esc(v.tittel) + '</span><em>' + n + '</em>' +
+      (v.rader.length ? '<button class="knapp liten" data-utvalg="' + esc(v.id) + '" type="button">Vis</button>' : "") + '</div><p>' + esc(v.forkl) + '</p>' + (eks ? '<p class="eks">' + eks + (v.eks.size > 6 ? " …" : "") + '</p>' : "") + '</div>';
+  });
+  $("avvik").innerHTML = a || '<p class="dim">Ingen avvik.</p>';
+  $("avvik-n").textContent = nFeil + " feil · " + nVarsel + " advarsler · " + (liste.length - nFeil - nVarsel) + " merknader";
+  $("s-avvik").hidden = false;
+  tegnFelles(); tegnWc();
+  $("konv-tall").textContent = tusen(k.rader.length) + " rader · 20 kolonner";
+}
+
+// Arbeidssenter som er byttet (C34 → C36): listen de trenger for å rette i SAP
+function wcRader() {
+  const k = S.konv, ny = S.ny;
+  return (k.wc || []).map(x => { const o = k.rader[x.rad]; return { rad: x.rad, ao: o[0], op: o[1], kol: ny.hode[ny.kilde[x.kol]], fra: x.fra, til: x.til,
+    optekst: o[M["Operation Short Text"]], aotekst: o[M["Order Description"]], anlegg: o[M["Planning plant"]], status: o[M["Op System Status"]] }; });
+}
+function tegnWc() {
+  const L = wcRader(), w = S.regler.wc.prefiks;
+  if (!L.length) { $("s-wc").hidden = true; return; }
+  const nRad = new Set(L.map(x => x.rad)).size, nAo = new Set(L.map(x => x.ao)).size;
+  const per = new Map(); L.forEach(x => { per.set(x.fra, (per.get(x.fra) || 0) + 1); });
+  let h = "<p><b>" + tusen(nRad) + " operasjoner</b> på " + tusen(nAo) + " AO-er står med <b>" + esc(w.fra) + "</b> i NexUs. Den konverterte filen har <b>" + esc(w.til) + "</b>. Listen er det som må rettes i SAP.</p>";
+  h += '<p class="eks">' + Array.from(per.entries()).sort((a, b) => b[1] - a[1]).map(([n, a]) => esc(n) + " (" + a + ")").join(" · ") + "</p>";
+  h += '<p style="margin:6px 0"><button class="knapp liten" data-utvalg="wc-byttet" type="button">Vis radene</button> <button class="knapp liten" id="wc-kopier" type="button" title="Kopierer listen, klar til å lime inn i Excel">Kopier listen</button> <button class="knapp liten" id="wc-last" type="button" title="Laster ned listen som eget Excel-ark">Last ned listen</button></p>';
+  h += '<div class="wcliste"><table class="t"><thead><tr><th>AO</th><th>Op.</th><th>I NexUs</th><th>Konvertert</th><th>Operasjonstekst</th></tr></thead><tbody>';
+  L.forEach(x => {
+    h += '<tr data-nokkel="' + esc(x.ao + "|" + x.op) + '" title="' + esc(x.kol + ": " + x.fra + " → " + x.til + " · " + x.aotekst) + '"><td>' + esc(x.ao) + "</td><td>" + esc(x.op) + "</td><td>" + esc(x.fra) +
+      (x.kol === "Main Work Center" ? ' <span class="dim">hoved</span>' : "") + "</td><td>" + esc(x.til) + '</td><td class="tk">' + esc(x.optekst) + "</td></tr>";
+  });
+  $("wc").innerHTML = h + "</tbody></table></div>";
+  $("wc-n").textContent = tusen(nRad) + " operasjoner";
+  $("s-wc").hidden = false;
+}
+function wcLinjer() {
+  const linjer = [["AO", "Operasjon", "Kolonne i NexUs", "Arbeidssenter i NexUs", "Konvertert til", "Operasjonstekst", "AO-tekst", "Anlegg", "Op System Status"]];
+  wcRader().forEach(x => linjer.push([x.ao, x.op, x.kol, x.fra, x.til, x.optekst, x.aotekst, x.anlegg, x.status]));
+  return linjer;
+}
+function wcSomTekst() { return wcLinjer().map(l => l.map(v => String(v == null ? "" : v).replace(/[\t\n]/g, " ")).join("\t")).join("\r\n"); }
+// Listen som eget regneark (alt som tekst, så 0010 ikke blir 10)
+function wcSomXlsx() {
+  const ark = XLSX.utils.aoa_to_sheet(wcLinjer().map(l => l.map(v => String(v == null ? "" : v))));
+  ark["!cols"] = [11, 10, 22, 20, 14, 42, 42, 8, 16].map(w => ({ wch: w }));
+  const bok = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(bok, ark, "C34 til C36");
+  return new Blob([XLSX.write(bok, { bookType: "xlsx", type: "array" })], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+// Rader med samme ordre og operasjon i begge filer: NexUs-raden erstatter SAP-raden. Hva ble endret?
+function tegnFelles() {
+  if (!S.sap) { $("s-felles").hidden = true; return; }
+  const k = S.konv, sml = k.sml, par = sml.par;
+  let h = "<p><b>" + tusen(par.length) + "</b> av " + tusen(k.rader.length) + " konverterte rader har samme ordre og operasjon som en rad i SAP-eksporten, og erstatter den i den samlede filen. <b>" + tusen(sml.endret) + "</b> av dem er endret i minst én kolonne.</p>";
+  if (par.length) {
+    h += '<table class="t"><thead><tr><th>Kolonne</th><th class="h">Like</th><th class="h">Ulike</th><th>Eksempel (SAP → NexUs)</th></tr></thead><tbody>';
+    MAAL.forEach((m, c) => {
+      if (c < 2) return;
+      const x = sml.kol[c];
+      h += "<tr><td>" + esc(m.navn) + '</td><td class="h">' + x.like + '</td><td class="h">' + (x.ulike || "") + '</td><td class="dim">' + esc(x.eks) + "</td></tr>";
+    });
+    h += '</tbody></table><p style="margin-top:6px"><button class="knapp liten" data-utvalg="felles" type="button">Vis de ' + par.length + ' radene</button> ' +
+      '<button class="knapp liten" id="endr-last" type="button" title="Excel-ark med én linje per endret celle: AO, operasjon, kolonne, verdien i SAP-eksporten og verdien fra NexUs">Last ned endringene (' + tusen(sml.linjer.length) + ' celler)</button></p>';
+  }
+  S.fellesRader = par.map(p => p[0]);
+  $("felles").innerHTML = h; $("s-felles").hidden = false;
+}
+
+function tegnIgnorert() {
+  const ny = S.ny; if (!ny) return;
+  let h = '<table class="t"><thead><tr><th></th><th>NexUs-kolonne</th><th class="h">Med innhold</th><th>Eksempel</th></tr></thead><tbody>', n = 0;
+  ny.hode.forEach((navn, c) => {
+    if (ny.bruk[c].length) return;
+    n++;
+    let ant = 0, eks = "";
+    for (let i = 0; i < ny.rader.length; i++) { const v = ny.rader[i][c]; if (v != null && v !== "") { ant++; if (!eks) eks = nyVis(v, c); } }
+    const hvorfor = ny.kontroll[c] ? '<span class="brikke navn">kontroll</span> ' : ny.duplikat[c] ? '<span class="brikke ign">står to ganger</span> ' : "";
+    h += '<tr><td class="dim">' + BOKSTAV(c) + "</td><td>" + hvorfor + esc(navn) + '</td><td class="h">' + tusen(ant) + '</td><td class="dim">' + esc(eks) + "</td></tr>";
+  });
+  h += "</tbody></table>";
+  $("ign").innerHTML = '<p class="dim">' + n + " av " + ny.hode.length + " kolonner i NexUs-filen har ingen plass i SAP-formatet. De vises grå i rute 2.</p>" + h;
+  $("s-ign").hidden = false;
+}
+
+function tegnKart() {
+  let h = '<table class="t"><thead><tr><th></th><th>SAP-kolonne</th><th>Kilde i NexUs</th><th></th></tr></thead><tbody>';
+  KART.forEach((k, mi) => {
+    const mangler = S.ny ? S.ny.kilde[mi] < 0 : !!k.valgfri;
+    const slag = mangler ? "tom" : k.slag;
+    const navn = { lik: "kopiert", navn: "nytt navn", verdi: "oversatt", tom: "ingen kilde" }[slag];
+    h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">finnes ikke i eksporten</span>' : esc(S.ny ? S.ny.hode[S.ny.kilde[mi]] : [].concat(k.kilde)[0])) +
+      (k.note && !mangler ? '<br><span class="dim">' + esc(k.note) + "</span>" : "") + (k.antatt && !mangler ? '<br><span class="brikke antatt" title="' + esc(k.antatt) + '">antatt</span>' : "") +
+      '</td><td><span class="brikke ' + slag + '">' + navn + "</span></td></tr>";
+  });
+  $("kart").innerHTML = h + "</tbody></table>";
+}
+
+function tegnRegler() {
+  const R = S.regler, ny = S.ny;
+  const tell = (navn) => { const m = new Map(); if (ny) { const c = ny.finn(navn); if (c >= 0) ny.rader.forEach(r => { const v = tekst(r[c]).trim(); m.set(v, (m.get(v) || 0) + 1); }); } return m; };
+  const ts = tell("Operation Subphase"), tp = tell("Priority"), to = tell("Order Status Text");
+  const STD = standardRegler();
+  const antatt = r => r.antatt ? ' <span class="brikke antatt" title="' + esc(r.antatt) + '">antatt</span>' : "";
+  const endret = (gr, navn, felt, v) => { const d = STD[gr][navn]; return d && d[felt] !== v ? " endret" : ""; };
+  let h = '<p>NexUs har operasjonens status som tekst i kolonnen <b>Operation Subphase</b>. Hver linje sier hvilken kode en NexUs-rad med den subfasen får i <b>Op System Status</b> (kolonne N).</p><p class="dim">Du kan skrive en annen kode i feltet. Den grønne ruten regnes om med en gang, og det du endrer huskes i denne nettleseren (grønt felt = endret). «antatt» er et forslag som ikke er bekreftet.</p>';
+  h += '<table class="t" id="rt-status"><thead><tr><th>Operation Subphase i NexUs</th><th class="h">Rader i filen</th><th>→ Op System Status (kol. N)</th></tr></thead><tbody>';
+  Object.keys(R.status).forEach((navn, i) => {
+    const r = R.status[navn];
+    h += "<tr><td>" + esc(navn) + antatt(r) + (r.ny ? ' <span class="brikke tom">ny</span>' : "") + '</td><td class="h">' + (ts.get(navn) || "") + "</td>" +
+      '<td><input id="rs-n-' + i + '" data-regel="status" data-navn="' + esc(navn) + '" data-felt="n" class="' + endret("status", navn, "n", r.n) + '" value="' + esc(r.n) + '" spellcheck="false"></td></tr>';
+  });
+  h += '</tbody></table><p style="margin-top:12px">Ordrens status i NexUs avgjør om ordren har <b>PLAN</b> i <b>Order User Status</b> (kolonne O). La feltet stå tomt for «uten PLAN».</p>';
+  h += '<table class="t" id="rt-ordre"><thead><tr><th>Order Status Text i NexUs</th><th class="h">Rader i filen</th><th>→ Order User Status (kol. O)</th></tr></thead><tbody>';
+  Object.keys(R.ordre).forEach((navn, i) => {
+    const r = R.ordre[navn];
+    h += "<tr><td>" + esc(navn) + antatt(r) + (r.ny ? ' <span class="brikke tom">ny</span>' : "") + '</td><td class="h">' + (to.get(navn) || "") + "</td>" +
+      '<td><input id="ro-' + i + '" data-regel="ordre" data-navn="' + esc(navn) + '" data-felt="v" class="' + endret("ordre", navn, "v", r.v) + '" value="' + esc(r.v) + '" placeholder="tom = uten PLAN" spellcheck="false"></td></tr>';
+  });
+  h += '</tbody></table><table class="t" id="rt-prio" style="margin-top:12px"><thead><tr><th>Priority i NexUs</th><th class="h">Rader i filen</th><th>→ Priority (kol. T)</th></tr></thead><tbody>';
+  Object.keys(R.prio).forEach((navn, i) => {
+    const r = R.prio[navn];
+    h += "<tr><td>" + esc(navn) + antatt(r) + (r.ny ? ' <span class="brikke tom">ny</span>' : "") + '</td><td class="h">' + (tp.get(navn) || "") + "</td>" +
+      '<td><input id="rp-' + i + '" data-regel="prio" data-navn="' + esc(navn) + '" data-felt="v" class="' + endret("prio", navn, "v", r.v) + '" value="' + esc(r.v) + '" spellcheck="false"></td></tr>';
+  });
+  h += '<tr><td class="dim">(tom)</td><td class="h">' + (tp.get("") || "") + '</td><td class="dim">tom</td></tr></tbody></table>';
+  // arbeidssenter
+  const w = R.wc.prefiks, wE = f => STD.wc.prefiks[f] !== w[f] ? " endret" : "";
+  const wInn = (f, ph) => '<input id="rw-' + f + '" data-regel="wc" data-navn="prefiks" data-felt="' + f + '" class="' + wE(f) + '" value="' + esc(w[f]) + '" placeholder="' + ph + '" spellcheck="false">';
+  h += '<p style="margin-top:12px"><b>Arbeidssenter</b> (kolonne C og D): et arbeidssenter som begynner med det første feltet, får det andre i stedet. Unntakene føres over uendret. Flere unntak skilles med mellomrom.</p>';
+  h += '<table class="t" id="rt-wc"><thead><tr><th>Begynner med</th><th>→ Skrives som</th><th>Unntak (endres ikke)</th></tr></thead><tbody><tr><td>' + wInn("fra", "ingen bytting") + "</td><td>" + wInn("til", "") + "</td><td>" + wInn("unntak", "ingen") + "</td></tr></tbody></table>";
+  $("regler").innerHTML = h;
+}
+
+function reglerSomTekst() {
+  const R = S.regler; let t = "Operation Subphase -> Op System Status\n";
+  Object.keys(R.status).forEach(k => { t += k + " -> " + (R.status[k].n || "(tom)") + "\n"; });
+  t += "\nOrder Status Text -> Order User Status\n";
+  Object.keys(R.ordre).forEach(k => { t += k + " -> " + (R.ordre[k].v || "(tom)") + "\n"; });
+  t += "\nPriority NexUs -> Priority SAP\n";
+  Object.keys(R.prio).forEach(k => { t += k + " -> " + (R.prio[k].v || "(tom)") + "\n"; });
+  const w = R.wc.prefiks;
+  t += "\nArbeidssenter (Main Work Center og Work Center)\n" + (w.fra || "(ingen)") + "... -> " + w.til + "..., unntatt: " + (w.unntak || "(ingen)") + "\n";
+  return t;
+}
+
+/* ============================================================
+   9. Filter, valg av rad, utvalg fra avvik
+   ============================================================ */
+function brukFilter() {
+  const ord = S.filter.toLowerCase().split(/\s+/).filter(Boolean);
+  const kjor = (g, av, grunn) => {
+    if (!g || !g.kol.length) return;
+    if (!ord.length && !grunn) { g.velg(null); return; }
+    const idx = [];
+    const kand = grunn || null, n = g.n;
+    const sjekk = i => { if (i < av) return; if (ord.length) { const s = g.tekst(i); for (const o of ord) if (s.indexOf(o) < 0) return; } idx.push(i); };
+    if (kand) kand.forEach(sjekk); else for (let i = 0; i < n; i++) sjekk(i);
+    g.velg(idx);
+  };
+  kjor(G.sap, S.sap && S.sap.sumrad ? 1 : 0, null);
+  kjor(G.ny, 0, S.utvalg ? S.utvalg.rader : null);
+  if (S.konv) kjor(G.konv, 1, S.utvalg ? S.utvalg.rader.map(i => i + 1) : null);
+  tall();
+}
+function tall() {
+  const en = (g, id, n, ekstra) => { if (!g || !g.kol.length) return; const vist = g.idx ? g.idx.length : n; $(id).textContent = (g.idx ? tusen(vist) + " av " : "") + tusen(n) + " rader · " + g.kol.length + " kolonner" + (ekstra || ""); };
+  if (S.sap) en(G.sap, "sap-tall", S.sap.rader.length, S.sap.sumrad ? " · sum Work " + nf1.format(S.sap.sumrad[M["Work"]]) : "");
+  if (S.ny) en(G.ny, "ny-tall", S.ny.rader.length);
+  if (S.konv) en(G.konv, "konv-tall", S.konv.rader.length, " · sum Work " + nf1.format(S.konv.sum));
+}
+
+// Klikk på en rad: samme ordre og operasjon merkes og rulles fram i de andre rutene
+function velgNokkel(nk, fra) {
+  S.valgt = S.valgt === nk ? null : nk;
+  const av = S.sap && S.sap.sumrad ? 1 : 0;
+  if (G.sap && S.sap) { const j = S.valgt ? S.sap.nokler.get(S.valgt) : undefined; if (j !== undefined && fra !== "sap") G.sap.visRad(j + av); else G.sap.tegn(true); }
+  if (S.konv && G.konv) { const j = S.valgt ? S.konv.nokler.get(S.valgt) : undefined; if (j !== undefined && fra !== "konv") G.konv.visRad(j + 1); else G.konv.tegn(true); }
+  if (G.ny && S.ny) {
+    let j;
+    if (S.valgt) { if (S.konv) j = S.konv.nokler.get(S.valgt); else for (let i = 0; i < S.ny.rader.length; i++) if (nyNokkel(i) === S.valgt) { j = i; break; } }
+    if (j !== undefined && fra !== "ny") G.ny.visRad(j); else G.ny.tegn(true);
+  }
+}
+
+function settUtvalg(id) {
+  if (!id) S.utvalg = null;
+  else if (id === "felles") S.utvalg = { id, tittel: "rader som finnes i begge filer", rader: S.fellesRader.slice() };
+  else { const a = S.konv.avvik.find(x => x.id === id); S.utvalg = a ? { id, tittel: a.tittel, rader: a.rader.slice() } : null; }
+  tegnRapport(); brukFilter();
+}
+
+/* ============================================================
+   10. Kjøring
+   ============================================================ */
+function oppdaterKnapper() {
+  $("konv-knapp").disabled = !S.ny;
+  $("konv-knapp").title = S.ny ? (S.sap ? "" : "SAP-eksporten er ikke lastet inn. Du kan konvertere, men den samlede filen får bare NexUs-radene.") : "Last inn NexUs-eksporten først";
+  $("last-knapp").disabled = !S.konv;
+  tegnKart();
+}
+
+function kjorKonvertering(stille) {
+  if (!S.ny) return;
+  konverter(); flett();
+  tegnKonv(); tegnRapport();
+  if (S.utvalg) { const id = S.utvalg.id; S.utvalg = null; settUtvalg(id); } else brukFilter();
+  oppdaterKnapper();
+  if (S.visning === "sim") kjorSim();
+  if (!stille) {
+    const f = S.konv.avvik.filter(a => a.nivaa === "feil").length;
+    meld("Konvertert " + tusen(S.konv.rader.length) + " rader. " + (f ? f + " feil må ryddes før filen sendes, se Avvik i panelet." : "Ingen feil. Se Avvik i panelet for advarsler."), f ? "feil" : "ok");
+  }
+}
+
+/* ============================================================
+   11. Skriving av xlsx i det låste formatet
+   Delene under er kopiert fra fasiten; bare arket og tekstlisten lages på nytt.
+   ============================================================ */
+const X_STILER = '<?xml version="1.0" encoding="utf-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="169" formatCode="#,##0.0"/><numFmt numFmtId="170" formatCode="#,##0.0"/></numFmts><fonts count="2"><font><sz val="10"/><name val="Arial"/></font><font><u/><sz val="10"/><color indexed="12"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor indexed="22"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="13"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor indexed="43"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color indexed="64"/></left><right style="thin"><color indexed="64"/></right><top style="thin"><color indexed="64"/></top><bottom style="thin"><color indexed="64"/></bottom><diagonal/></border></borders><cellStyleXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyNumberFormat="0" applyFill="0" applyBorder="0" applyAlignment="0" applyProtection="0"><alignment vertical="top"/><protection locked="0"/></xf></cellStyleXfs><cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="169" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf><xf numFmtId="14" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf><xf numFmtId="170" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" quotePrefix="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="0" fillId="2" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Hyperlink" xfId="1" builtinId="8"/><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="0"/><tableStyles count="0" defaultTableStyle="TableStyleMedium9" defaultPivotStyle="PivotStyleLight16"/></styleSheet>';
+const X_BOK = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">  <bookViews>    <workbookView xWindow="0" yWindow="0" windowWidth="21855" windowHeight="14940"/>  </bookViews>  <sheets>    <sheet name="Sheet1" sheetId="1" r:id="rId1"/>  </sheets></workbook>';
+const X_APP = '<?xml version="1.0" encoding="UTF-8" ?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"  xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>Microsoft Excel</Application><AppVersion>12.0000</AppVersion></Properties>';
+const X_KJERNE = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title></dc:title><dc:subject></dc:subject><dc:creator>SAP WebAS</dc:creator><cp:keywords></cp:keywords><dc:description></dc:description><cp:lastModifiedBy>SAP WebAS</cp:lastModifiedBy><cp:revision>1</cp:revision><cp:category></cp:category></cp:coreProperties>';
+const X_TYPER = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>';
+const X_RELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>';
+const X_BOKRELS = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>';
+
+const xesc = s => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function xtall(v) { const s = String(v); return s.indexOf(".") < 0 && s.indexOf("e") < 0 ? s + ".0" : s; }
+
+// Lager arket og tekstlisten nøyaktig som fasiten: overskrifter i rad 1, gul summerad i rad 2, data fra rad 3.
+function arkXml(rader, sum) {
+  const sst = new Map(), ss = []; let bruk = 0;
+  const si = s => { bruk++; let i = sst.get(s); if (i === undefined) { i = ss.length; sst.set(s, i); ss.push(s); } return i; };
+  const L = MAAL.map((m, c) => BOKSTAV(c)), nM = MAAL.length;
+  const ut = [];
+  let x = '<row r="2" spans="1:20">';
+  for (let c = 0; c < nM; c++) {
+    const t = MAAL[c].type;
+    if (t === "n") x += '<c r="' + L[c] + '2" s="3"><v>' + xtall(sum) + "</v></c>";
+    else if (t === "d") x += '<c r="' + L[c] + '2" s="4"/>';
+    else x += '<c r="' + L[c] + '2" s="2" t="s"><v>' + si("") + "</v></c>";
+  }
+  ut.push(x + "</row>");
+  for (let i = 0; i < rader.length; i++) {
+    const r = rader[i], n = i + 3;
+    x = '<row r="' + n + '" spans="1:20">';
+    for (let c = 0; c < nM; c++) {
+      const t = MAAL[c].type, v = r[c], ref = L[c] + n;
+      if (t === "n") x += '<c r="' + ref + '" s="5"><v>' + xtall(typeof v === "number" ? v : 0) + "</v></c>";
+      else if (t === "d") x += typeof v === "number" ? '<c r="' + ref + '" s="6"><v>' + v + "</v></c>" : '<c r="' + ref + '" s="6"/>';
+      else {
+        // SAP merker tekst som begynner med - (og andre formeltegn) med stil 7, så Excel ikke leser den som formel
+        const tv = v == null ? "" : String(v), f = tv.charCodeAt(0);
+        x += '<c r="' + ref + '"' + (f === 45 || f === 61 || f === 43 ? ' s="7"' : "") + ' t="s"><v>' + si(tv) + "</v></c>";
+      }
+    }
+    ut.push(x + "</row>");
+  }
+  // overskriftene ligger sist i tekstlisten, som i fasiten
+  x = '<row r="1" spans="1:20">';
+  for (let c = 0; c < nM; c++) x += '<c r="' + L[c] + '1" s="' + (MAAL[c].navn === "Planning plant" ? 8 : 1) + '" t="s"><v>' + si(MAAL[c].navn) + "</v></c>";
+  const hode = x + "</row>";
+  const kol = MAAL.map((m, c) => '<col min="' + (c + 1) + '" max="' + (c + 1) + '" bestFit="1" width="' + m.bredde + '" customWidth="1"/>').join("");
+  const ark = '<?xml version="1.0" encoding="utf-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><outlinePr summaryBelow="0"/></sheetPr><dimension ref="A1:T' + (rader.length + 2) + '"/><sheetViews><sheetView tabSelected="1" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="12.75"/><cols>' + kol + "</cols><sheetData>" + hode + ut.join("") + '</sheetData><phoneticPr fontId="0" type="noConversion"/><pageMargins left="0.75" right="0.75" top="1" bottom="1" header="0.5" footer="0.5"/><headerFooter alignWithMargins="0"/></worksheet>';
+  const tekster = '<?xml version="1.0" encoding="utf-8"?><sst count="' + bruk + '" uniqueCount="' + ss.length + '" xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + ss.map(s => s === "" ? "<si><t/></si>" : "<si><t>" + xesc(s) + "</t></si>").join("") + "</sst>";
+  return { ark, tekster };
+}
+
+// --- zip ---
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+async function pakk(u8) {
+  if (typeof CompressionStream === "undefined") return null;
+  try {
+    const cs = new CompressionStream("deflate-raw");
+    const w = cs.writable.getWriter(); w.write(u8); w.close();
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  } catch (e) { return null; }
+}
+async function zip(filer) {
+  const enc = new TextEncoder(), deler = [], sentral = []; let pos = 0;
+  const d = new Date(), tid = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dato = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of filer) {
+    const raa = enc.encode(f.tekst), navn = enc.encode(f.navn), crc = crc32(raa);
+    const pk = await pakk(raa), data = pk || raa, met = pk ? 8 : 0;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0, true); h.setUint16(8, met, true); h.setUint16(10, tid, true); h.setUint16(12, dato, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, raa.length, true); h.setUint16(26, navn.length, true); h.setUint16(28, 0, true);
+    deler.push(new Uint8Array(h.buffer), navn, data);
+    const s = new DataView(new ArrayBuffer(46));
+    s.setUint32(0, 0x02014b50, true); s.setUint16(4, 20, true); s.setUint16(6, 20, true); s.setUint16(8, 0, true); s.setUint16(10, met, true); s.setUint16(12, tid, true); s.setUint16(14, dato, true);
+    s.setUint32(16, crc, true); s.setUint32(20, data.length, true); s.setUint32(24, raa.length, true); s.setUint16(28, navn.length, true); s.setUint32(42, pos, true);
+    sentral.push(new Uint8Array(s.buffer), navn);
+    pos += 30 + navn.length + data.length;
+  }
+  let sl = 0; sentral.forEach(x => { sl += x.length; });
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, filer.length, true); e.setUint16(10, filer.length, true); e.setUint32(12, sl, true); e.setUint32(16, pos, true);
+  return new Blob(deler.concat(sentral, [new Uint8Array(e.buffer)]), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+async function lagXlsx(rader, sum) {
+  const x = arkXml(rader, sum);
+  return zip([
+    { navn: "[Content_Types].xml", tekst: X_TYPER },
+    { navn: "_rels/.rels", tekst: X_RELS },
+    { navn: "docProps/app.xml", tekst: X_APP },
+    { navn: "docProps/core.xml", tekst: X_KJERNE },
+    { navn: "xl/workbook.xml", tekst: X_BOK },
+    { navn: "xl/_rels/workbook.xml.rels", tekst: X_BOKRELS },
+    { navn: "xl/styles.xml", tekst: X_STILER },
+    { navn: "xl/sharedStrings.xml", tekst: x.tekster },
+    { navn: "xl/worksheets/sheet1.xml", tekst: x.ark }
+  ]);
+}
+
+// Lagrer en fil hos brukeren. På claude.ai må nedlastingen gå gjennom siden rundt; ellers en vanlig lenke.
+async function lagreFil(navn, blob, navnWeb) {
+  const kap = window.claude && window.claude.use ? await Promise.race([window.claude.use("downloads"), new Promise(r => setTimeout(() => r(null), 4000))]) : null;
+  if (kap) {
+    try { await kap.save({ filename: navnWeb || navn, data: blob }); return true; }
+    catch (e) { meld(e && e.code === "declined" ? "Nedlastingen ble avbrutt." : "Kunne ikke lagre filen her (" + (e && e.code || "ukjent feil") + ").", "feil"); return false; }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = navn; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+}
+async function lastNed() {
+  if (!S.konv) return;
+  const knapp = $("last-knapp"); knapp.disabled = true;
+  meld("Lager xlsx …"); await pust();
+  try {
+    const f = S.samlet || flett();
+    const blob = await lagXlsx(f.rader, f.sum);
+    const d = new Date();
+    const navn = "EXPORT_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "_" + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds()) + ".XLSX";
+    const lagret = await lagreFil(navn, blob, navn.replace(/\.XLSX$/, ".xlsx"));
+    if (lagret) meld(navn + ": " + tusen(f.rader.length) + " rader, sum Work " + nf1.format(f.sum) + " t, " + Math.round(blob.size / 1024) + " kB.", "ok");
+  } catch (e) { meld("Kunne ikke lage filen: " + e.message, "feil"); }
+  finally { knapp.disabled = !S.konv; }
+}
+
+
+/* ============================================================
+   12. PIMS-simulering: kjører filterkoden fra PIMS på radene i SAP-format
+   ============================================================ */
+// PIMS-feltene i filteret og hvilken SAP-kolonne de leses fra
+const PIMS_KOL = { opuserstatus: "Order User Status", orderuserstatus: "Order User Status", systemstatus: "Op System Status", opsystemstatus: "Op System Status",
+  ordersystemstatus: "Order System Status", workcenter: "Work Center", mainworkcenter: "Main Work Center", startdate: "Earliest start date", earlystart: "Earliest start date",
+  enddate: "Earliest finish date", earlyfinish: "Earliest finish date", requiredend: "Required End", order: "Order", aonummer: "Order", activity: "Activity",
+  area: "Location", location: "Location", title: "Operation Short Text", description: "Order Description", estimatedmhrs: "Work", work: "Work",
+  planningplant: "Planning plant", plant: "Planning plant", revision: "Revision", priority: "Priority", functionallocation: "Functional Location", system: "System" };
+const feltNokkel = n => n.toLowerCase().replace(/[\s_]/g, "");
+
+function datoSerial(t) {
+  const m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*$/.exec(t);
+  if (!m) return null;
+  return (Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - Date.UTC(1899, 11, 30)) / 86400000;
+}
+
+// Leser filterkoden til et tre. Støtter AND, OR, NOT, parenteser, LIKE, IN, =, <>, <, <=, >, >=, IS NULL, 'tekst', #dato#, tall, True/False.
+function lesFilter(src) {
+  const tok = [], n = src.length; let i = 0;
+  while (i < n) {
+    const ch = src[i], s = i;
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === "(" || ch === ")" || ch === ",") { tok.push({ t: ch, s, e: ++i }); continue; }
+    if (ch === "[") { const j = src.indexOf("]", i); if (j < 0) throw new Error("Mangler ] etter tegn " + (i + 1)); tok.push({ t: "felt", v: src.slice(i + 1, j).trim(), s, e: j + 1 }); i = j + 1; continue; }
+    if (ch === "'") {
+      let j = i + 1, v = "";
+      for (;;) { if (j >= n) throw new Error("Teksten som begynner ved tegn " + (i + 1) + " mangler avsluttende '"); if (src[j] === "'") { if (src[j + 1] === "'") { v += "'"; j += 2; continue; } break; } v += src[j++]; }
+      tok.push({ t: "verdi", v, s, e: j + 1 }); i = j + 1; continue;
+    }
+    if (ch === "#") { const j = src.indexOf("#", i + 1); if (j < 0) throw new Error("Datoen ved tegn " + (i + 1) + " mangler avsluttende #"); const d = datoSerial(src.slice(i + 1, j)); if (d == null) throw new Error("Forstår ikke datoen " + src.slice(i, j + 1)); tok.push({ t: "verdi", v: d, s, e: j + 1, dato: true }); i = j + 1; continue; }
+    const to = src.substr(i, 2);
+    if (to === ">=" || to === "<=" || to === "<>" || to === "!=" || to === "==") { tok.push({ t: "op", v: to === "!=" ? "<>" : to === "==" ? "=" : to, s, e: i + 2 }); i += 2; continue; }
+    if (ch === "=" || ch === "<" || ch === ">") { tok.push({ t: "op", v: ch, s, e: ++i }); continue; }
+    const mt = /^-?\d+(\.\d+)?/.exec(src.slice(i)); if (mt) { i += mt[0].length; tok.push({ t: "verdi", v: parseFloat(mt[0]), s, e: i }); continue; }
+    const mw = /^[A-Za-z_][A-Za-z_0-9]*/.exec(src.slice(i));
+    if (mw) {
+      const w = mw[0].toUpperCase(); i += mw[0].length;
+      if (w === "TRUE" || w === "FALSE") tok.push({ t: "verdi", v: w === "TRUE", s, e: i });
+      else if (["AND", "OR", "NOT", "LIKE", "IN", "IS", "NULL"].indexOf(w) >= 0) tok.push({ t: w, s, e: i });
+      else throw new Error("Ukjent ord «" + mw[0] + "» ved tegn " + (s + 1) + ". Feltnavn skal stå i [klammer].");
+      continue;
+    }
+    throw new Error("Ukjent tegn «" + ch + "» ved tegn " + (i + 1));
+  }
+  if (!tok.length) throw new Error("Filteret er tomt.");
+  let p = 0; const felt = [];
+  const her = () => tok[p] ? "ved tegn " + (tok[p].s + 1) : "på slutten";
+  const ta = t => tok[p] && tok[p].t === t ? tok[p++] : null;
+  const krev = t => { const k = ta(t); if (!k) throw new Error("Ventet " + t + " " + her()); return k; };
+  const utsnitt = (a, b) => src.slice(a, b).replace(/\s+/g, " ");
+  const ledd = (type, neste) => () => { const s = tok[p] ? tok[p].s : 0; const barn = [neste()]; while (ta(type.toUpperCase())) barn.push(neste()); return barn.length === 1 ? barn[0] : { type, barn, tekst: utsnitt(s, tok[p - 1].e) }; };
+  function operand() { const k = tok[p]; if (!k || (k.t !== "felt" && k.t !== "verdi")) throw new Error("Ventet et [felt] eller en verdi " + her()); p++; if (k.t === "felt") { if (felt.indexOf(k.v) < 0) felt.push(k.v); return { felt: k.v }; } return k.dato ? { verdi: k.v, dato: true, s: k.s, e: k.e } : { verdi: k.v }; }
+  function pred() {
+    const s = tok[p] ? tok[p].s : n, a = operand(); let node, neg = false;
+    if (tok[p] && tok[p].t === "NOT") { p++; neg = true; }
+    if (ta("LIKE")) node = { type: "like", a, b: operand() };
+    else if (ta("IN")) { krev("("); const l = [operand()]; while (ta(",")) l.push(operand()); krev(")"); node = { type: "in", a, liste: l }; }
+    else if (!neg && ta("IS")) { const ikke = !!ta("NOT"); krev("NULL"); node = { type: "null", a, ikke }; }
+    else if (!neg && tok[p] && tok[p].t === "op") { const op = tok[p++].v; node = { type: "cmp", op, a, b: operand() }; }
+    else throw new Error("Ventet LIKE, IN eller en sammenligning " + her());
+    node.tekst = utsnitt(s, tok[p - 1].e);
+    return neg ? { type: "not", barn: [node], tekst: node.tekst } : node;
+  }
+  function prim() { if (tok[p] && tok[p].t === "(") { p++; const u = eller(); krev(")"); return u; } return pred(); }
+  function ikke() { const k = ta("NOT"); if (k) { const b = ikke(); return { type: "not", barn: [b], tekst: utsnitt(k.s, tok[p - 1].e) }; } return prim(); }
+  const og = ledd("and", ikke), eller = ledd("or", og);
+  const tre = eller();
+  if (p < tok.length) throw new Error("Uventet tekst " + her());
+  return { tre, felt };
+}
+
+function simFelt(navn, r) {
+  const k = feltNokkel(navn), kol = PIMS_KOL[k];
+  if (kol) return r[M[kol]];
+  if (k === "cnf" && S.sim.cnf === "utled") return /(^|\s)CNF(\s|$)/.test(r[M["Op System Status"]] || "");
+  const a = S.sim.antatt[navn];
+  if (a == null || a === "") return k === "cnf" ? false : "";
+  const l = a.trim().toLowerCase();
+  return l === "true" ? true : l === "false" ? false : a;
+}
+const simVerdi = (o, r) => o.felt !== undefined ? simFelt(o.felt, r) : o.verdi;
+function simLik(a, b) {
+  if (typeof a === "boolean" || typeof b === "boolean") return String(a).toLowerCase() === String(b).toLowerCase();
+  if (typeof a === "number" && typeof b === "number") return a === b;
+  return String(a == null ? "" : a).toLowerCase() === String(b == null ? "" : b).toLowerCase();
+}
+function simEval(n, r) {
+  switch (n.type) {
+    case "and": for (const b of n.barn) if (!simEval(b, r)) return false; return true;
+    case "or": for (const b of n.barn) if (simEval(b, r)) return true; return false;
+    case "not": return !simEval(n.barn[0], r);
+    case "sann": return true;
+    case "like": {
+      const m = simVerdi(n.b, r);
+      if (!n.re || n.reM !== m) { n.reM = m; n.re = new RegExp("^" + String(m).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/_/g, "[\\s\\S]") + "$", "i"); }
+      const a = simVerdi(n.a, r); return n.re.test(a == null ? "" : String(a));
+    }
+    case "in": { const a = simVerdi(n.a, r); for (const o of n.liste) if (simLik(a, simVerdi(o, r))) return true; return false; }
+    case "null": { const a = simVerdi(n.a, r); return (a == null || a === "") !== n.ikke; }
+    case "cmp": {
+      const a = simVerdi(n.a, r), b = simVerdi(n.b, r);
+      if (n.op === "=") return simLik(a, b);
+      if (n.op === "<>") return !simLik(a, b);
+      if (a == null || a === "" || b == null || b === "") return false;
+      const x = typeof a === "number" && typeof b === "number" ? a - b : String(a).toLowerCase() < String(b).toLowerCase() ? -1 : String(a).toLowerCase() > String(b).toLowerCase() ? 1 : 0;
+      return n.op === "<" ? x < 0 : n.op === "<=" ? x <= 0 : n.op === ">" ? x > 0 : x >= 0;
+    }
+  }
+  return false;
+}
+// Hvilke betingelser som stopper raden: ved OR velges grenen som mangler minst
+function simMangler(n, r) {
+  if (n.type === "and") { let a = []; for (const b of n.barn) a = a.concat(simMangler(b, r)); return a; }
+  if (n.type === "or") { if (!n.barn.length) return ["alle grenene i filteret er slått av"]; let best = null; for (const b of n.barn) { const m = simMangler(b, r); if (!m.length) return m; if (!best || m.length < best.length) best = m; } return best || []; }
+  return simEval(n, r) ? [] : [n.tekst];
+}
+
+// Filteret delt opp for av/på-knappene: grener (OR øverst), og betingelsene i hver gren (AND)
+function simGrener(tre) { return (tre.type === "or" ? tre.barn : [tre]).map(g => g.type === "and" ? g.barn : [g]); }
+// Treet som faktisk kjøres: avslåtte betingelser og grener er tatt ut. En gren uten betingelser slipper alt gjennom.
+function simAktivt(tre, av) {
+  const ut = [];
+  simGrener(tre).forEach((led, gi) => {
+    if (av["g" + gi]) return;
+    const paa = led.filter((l, ci) => !av[gi + ":" + ci]);
+    ut.push(!paa.length ? { type: "sann", tekst: "" } : paa.length === 1 ? paa[0] : { type: "and", barn: paa });
+  });
+  return ut.length === 1 ? ut[0] : { type: "or", barn: ut };
+}
+const simDatoIso = v => { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(v + 1e-7) * 86400000); return d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate()); };
+// Betingelsen i klartekst, med SAP-kolonnen der feltet har en
+function simEtikett(n) {
+  const enkel = x => ["like", "in", "null", "cmp"].indexOf(x.type) >= 0;
+  const ikke = n.type === "not" && enkel(n.barn[0]), k = ikke ? n.barn[0] : n;
+  if (!enkel(k)) return n.tekst;
+  const A = o => o.felt !== undefined ? (PIMS_KOL[feltNokkel(o.felt)] || o.felt) : o.dato ? fmtDato(o.verdi) : typeof o.verdi === "boolean" ? (o.verdi ? "True" : "False") : String(o.verdi);
+  if (k.type === "like" && k.b.verdi !== undefined) {
+    const m = String(k.b.verdi), f = m.charAt(0) === "%", e = m.charAt(m.length - 1) === "%", kjerne = m.replace(/^%/, "").replace(/%$/, "");
+    const ord = f && e ? ["inneholder", "inneholder ikke"] : f ? ["slutter på", "slutter ikke på"] : e ? ["begynner med", "begynner ikke med"] : ["er", "er ikke"];
+    return A(k.a) + " " + ord[ikke ? 1 : 0] + " " + kjerne;
+  }
+  if (k.type === "in") return A(k.a) + (ikke ? " er ikke " : " er ") + k.liste.map(A).join(" | ");
+  if (k.type === "null") return A(k.a) + (ikke !== k.ikke ? " er fylt ut" : " er tom");
+  if (k.type === "cmp" && !ikke) return A(k.a) + " " + ({ "=": "=", "<>": "≠", "<": "<", "<=": "≤", ">": ">", ">=": "≥" })[k.op] + " " + A(k.b);
+  return n.tekst;
+}
+// Datointervallet i en gren: «slutt på eller etter fra» og «start på eller før til»
+function simPeriode(led) {
+  const finn = (kol, ops) => led.findIndex(l => l.type === "cmp" && l.a.felt !== undefined && PIMS_KOL[feltNokkel(l.a.felt)] === kol && ops.indexOf(l.op) >= 0 && l.b.dato);
+  const fra = finn("Earliest finish date", [">=", ">"]), til = finn("Earliest start date", ["<=", "<"]);
+  return fra >= 0 && til >= 0 ? { fra, til } : null;
+}
+// Bytter datoen i en betingelse (gren:betingelse) i filterkoden. Klokkeslettet som sto der, beholdes.
+function simSettDato(nokkel, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  let les; try { les = lesFilter(S.sim.kode); } catch (e) { return false; }
+  const [gi, ci] = nokkel.split(":").map(Number), l = (simGrener(les.tre)[gi] || [])[ci];
+  if (!l || l.type !== "cmp" || !l.b.dato) return false;
+  const gammel = S.sim.kode.slice(l.b.s + 1, l.b.e - 1), tid = /[ T]\d{1,2}:\d{2}(:\d{2})?\s*$/.exec(gammel);
+  S.sim.kode = S.sim.kode.slice(0, l.b.s) + "#" + iso + (tid ? " " + tid[0].trim() : "") + "#" + S.sim.kode.slice(l.b.e);
+  return true;
+}
+// Korte navn til knappene og til «Stopper på»: et kort feltnavn og kravet i få ord
+const FELT_KORT = { "Order User Status": "AO", "Op System Status": "Op", "Order System Status": "AO-system", "Work Center": "Senter", "Main Work Center": "Hovedsenter",
+  "Earliest start date": "Start", "Earliest finish date": "Slutt", "Required End": "Frist", "Planning plant": "Anlegg", "Priority": "Prio", "Location": "Område", "Revision": "Rev.",
+  "Functional Location": "FL", "Order": "AO-nr", "Activity": "Op-nr", "Operation Short Text": "Tekst", "Order Description": "AO-tekst", "Work": "Timer", "System": "System" };
+const FELT_KORT_PIMS = { jobstatuscodeanddescription: "Jobb", cnf: "CNF", planperiode: "Planperiode" };
+function simKort(n) {
+  const enkel = x => ["like", "in", "null", "cmp"].indexOf(x.type) >= 0;
+  const ikke = n.type === "not" && enkel(n.barn[0]), k = ikke ? n.barn[0] : n, raa = { f: "", t: n.tekst };
+  if (!enkel(k) || k.a.felt === undefined) return raa;
+  const nk = feltNokkel(k.a.felt), f = FELT_KORT[PIMS_KOL[nk]] || FELT_KORT_PIMS[nk] || k.a.felt, nei = ikke ? "ikke " : "";
+  const V = o => o.felt !== undefined ? "[" + o.felt + "]" : o.dato ? fmtDato(o.verdi) : typeof o.verdi === "boolean" ? (o.verdi ? "ja" : "nei") : String(o.verdi);
+  if (k.type === "like") {
+    if (k.b.verdi === undefined) return raa;
+    const m = String(k.b.verdi), a = m.charAt(0) === "%", e = m.charAt(m.length - 1) === "%";
+    return { f, t: nei + (a && !e ? "…" : "") + m.replace(/^%/, "").replace(/%$/, "") + (e && !a ? "…" : "") };
+  }
+  if (k.type === "in") return { f, t: nei + k.liste.map(V).join(" · ") };
+  if (k.type === "null") return { f, t: ikke !== k.ikke ? "fylt ut" : "tom" };
+  if (ikke) return raa;
+  if (k.op === "=") return { f, t: V(k.b) };
+  if (k.op === "<>") return { f, t: "ikke " + V(k.b) };
+  return { f, t: ({ "<": "før ", "<=": "≤ ", ">": "etter ", ">=": "≥ " })[k.op] + V(k.b) };
+}
+const simKortTekst = n => { const k = simKort(n); return (k.f ? k.f + " " : "") + k.t; };
+
+// Filterlinjen over tabellen: anlegg, én av/på-knapp per krav, datointervallet med datofelt
+function tegnSimBar() {
+  const R = S.simres, sim = S.sim, el = $("sim-bar");
+  if (!R) { el.innerHTML = ""; return; }
+  // mens en dato skrives inn, tegnes ikke linjen om (feltet ville mistet markøren)
+  const fokus = document.activeElement && el.contains(document.activeElement) ? document.activeElement : null;
+  if (fokus && fokus.dataset.dato && R.helt) return;
+  let h = '<span class="ft">Filter</span>';
+  if (R.anlegg.length) h += '<select id="sim-anlegg" aria-label="Anlegg" title="Hvilket anlegg som simuleres">' + '<option value="">Alle anlegg</option>' +
+    R.anlegg.map(a => '<option value="' + esc(a) + '"' + (a === sim.anlegg ? " selected" : "") + ">Anlegg " + esc(a) + "</option>").join("") + "</select>";
+  if (!R.helt) { el.innerHTML = h + '<span style="color:var(--feil)">Filterkoden kan ikke leses: ' + esc(R.feil) + "</span>"; return; }
+  const grener = simGrener(R.helt), flere = grener.length > 1, N = R.rader.length;
+  const tips = (led, tekst) => { let n = 0; for (let i = 0; i < N; i++) for (const l of led) if (!simEval(l, R.rader[i])) { n++; break; } return esc(tekst + (N ? "\nAlene stopper dette " + tusen(n) + " av " + tusen(N) + " rader." : "") + "\nKlikk for å slå av eller på."); };
+  const knapp = (nk, av, f, t) => '<button type="button" data-av="' + nk + '" aria-pressed="' + !av + '"><i class="fk"></i>' + (f ? '<span class="ff">' + esc(f) + "</span>" : "") + (t ? '<span class="fl">' + esc(t) + "</span>" : "") + "</button>";
+  grener.forEach((led, gi) => {
+    const gAv = !!sim.av["g" + gi], per = simPeriode(led), gk = gAv ? " gav" : "";
+    if (gi > 0) h += '<span class="linje"></span><span class="ft">eller</span>';
+    if (flere) h += '<span class="fchip gren' + (gAv ? " av" : "") + '" title="Slår hele denne delen av filteret av eller på">' + knapp("g" + gi, gAv, "", "Del " + (gi + 1)) + "</span>";
+    led.forEach((l, ci) => {
+      if (per && ci === per.til) return;
+      const nk = gi + ":" + ci;
+      if (per && ci === per.fra) {
+        const nt = gi + ":" + per.til, av = !!sim.av[nk] && !!sim.av[nt], lt = led[per.til];
+        h += '<span class="fchip' + (av ? " av" : "") + gk + '" title="' + tips([l, lt], "Jobben må slutte på eller etter den første datoen og starte på eller før den andre.") + '">' + knapp(nk + "," + nt, av, "Periode", "") +
+          '<input type="date" data-dato="' + nk + '" value="' + simDatoIso(l.b.verdi) + '" aria-label="Fra dato">–<input type="date" data-dato="' + nt + '" value="' + simDatoIso(lt.b.verdi) + '" aria-label="Til dato"></span>';
+        return;
+      }
+      const av = !!sim.av[nk], k = simKort(l), dato = l.type === "cmp" && l.b.dato;
+      h += '<span class="fchip' + (av ? " av" : "") + gk + '" title="' + tips([l], simEtikett(l)) + '">' + knapp(nk, av, k.f, dato ? k.t.replace(/\s*\S+$/, "") : k.t) +
+        (dato ? '<input type="date" data-dato="' + nk + '" value="' + simDatoIso(l.b.verdi) + '">' : "") + "</span>";
+    });
+  });
+  const noeAv = Object.keys(sim.av).length > 0;
+  h += '<span class="fyll"></span>' + (noeAv ? '<button class="flenke" type="button" data-bar="paa">Alle på</button>' : "") +
+    (noeAv || sim.kode !== STD_FILTER ? '<button class="flenke" type="button" data-bar="std" title="Tilbake til standardfilteret med de opprinnelige datoene">Tilbakestill</button>' : "");
+  el.innerHTML = h;
+  if (fokus && fokus.dataset.av) { const ny = el.querySelector('[data-av="' + fokus.dataset.av + '"]'); if (ny) ny.focus(); }
+}
+
+function kjorSim() {
+  const sim = S.sim; let les = null, feil = "";
+  try { les = lesFilter(sim.kode); } catch (e) { feil = e.message; }
+  const aktivt = les ? simAktivt(les.tre, sim.av) : null;
+  const fraSamlet = !!S.konv;
+  const base = fraSamlet ? (S.samlet || flett()).rader : S.sap ? S.sap.rader : [];
+  const nx = new Set(S.konv ? S.konv.rader : []);
+  const cA = M["Planning plant"], anlegg = Array.from(new Set(base.map(r => r[cA]))).filter(Boolean).sort();
+  if (sim.anlegg && anlegg.indexOf(sim.anlegg) < 0) sim.anlegg = "";
+  const rader = sim.anlegg ? base.filter(r => r[cA] === sim.anlegg) : base;
+  const vises = new Uint8Array(rader.length);
+  if (les) for (let i = 0; i < rader.length; i++) vises[i] = simEval(aktivt, rader[i]) ? 1 : 0;
+  const kort = new Map(); if (les) simGrener(les.tre).forEach(led => led.forEach(l => kort.set(l.tekst, simKortTekst(l))));
+  S.simres = { kort, tre: aktivt, helt: les && les.tre, felt: les ? les.felt : [], feil, rader, vises, nx, anlegg, fraSamlet, hvorfor: new Array(rader.length) };
+  tegnSim();
+}
+function simHvorfor(i) {
+  const R = S.simres; let h = R.hvorfor[i];
+  if (h === undefined) h = R.hvorfor[i] = R.vises[i] || !R.tre ? "" : simMangler(R.tre, R.rader[i]).map(g => R.kort.get(g) || g).join("  |  ");
+  return h;
+}
+const simIPims = r => S.pims.nokler.has(r[0] + "|" + r[1]);
+
+function tegnSim() {
+  const R = S.simres, sim = S.sim; if (!R) return;
+  tegnSimBar();
+  $("sim-kode-feil").textContent = R.feil ? "Filteret kan ikke leses: " + R.feil : "Filteret er lest. " + R.felt.length + " felt brukes.";
+  $("sim-kode-feil").style.color = R.feil ? "var(--feil)" : "";
+  // feltene i filteret: kilde i SAP-formatet, eller en antatt verdi
+  let f = '<table class="t"><thead><tr><th>Felt i filteret</th><th>Leses fra</th></tr></thead><tbody>';
+  R.felt.forEach((navn, i) => {
+    const k = feltNokkel(navn), kol = PIMS_KOL[k];
+    f += "<tr><td>[" + esc(navn) + "]</td><td>";
+    if (kol) f += "kol. " + BOKSTAV(M[kol]) + " " + esc(kol);
+    else if (k === "cnf") f += '<select id="sim-cnf" data-sim="cnf"><option value="utled"' + (sim.cnf === "utled" ? " selected" : "") + '>settes for hånd i PIMS etter SAP: True når Op System Status har CNF</option><option value="false"' + (sim.cnf === "false" ? " selected" : "") + '>ingen er merket ennå: False på alle</option></select>';
+    else f += '<span class="dim">finnes bare i PIMS. Antatt verdi:</span> <input class="ant" id="sim-ant-' + i + '" data-sim="antatt" data-navn="' + esc(navn) + '" value="' + esc(sim.antatt[navn] || "") + '" placeholder="tom" size="14">';
+    f += "</td></tr>";
+  });
+  $("sim-felt").innerHTML = R.felt.length ? f + "</tbody></table>" : "";
+  if (!R.rader.length) { $("sim-res").innerHTML = '<p class="dim">Ingen rader å simulere ennå. Last inn SAP-eksporten, eller konverter NexUs-filen.</p>'; $("sim-valg").innerHTML = ""; $("sim-tall").textContent = ""; return; }
+
+  // tellinger
+  const harP = !!S.pims; let nV = 0, nNx = 0, nVnx = 0, nAvvik = 0, begge = 0;
+  const bareSim = [], barePims = [], grunnNx = new Map(), grunnSap = new Map(), funnet = new Set();
+  for (let i = 0; i < R.rader.length; i++) {
+    const r = R.rader[i], v = R.vises[i], x = R.nx.has(r);
+    if (v) nV++; if (x) { nNx++; if (v) nVnx++; }
+    if (!v && R.tre) simMangler(R.tre, r).forEach(g => { const m = x ? grunnNx : grunnSap; m.set(g, (m.get(g) || 0) + 1); });
+    if (harP) { const ip = simIPims(r); if (ip) funnet.add(r[0] + "|" + r[1]); if (v && ip) begge++; else if (v) { bareSim.push(i); nAvvik++; } else if (ip) { barePims.push(i); nAvvik++; } }
+  }
+  R.nAvvik = nAvvik;
+  let h = '<div class="tallrad"><div class="tallb"><b>' + tusen(R.rader.length) + '</b><span>rader simulert' + (sim.anlegg ? ", anlegg " + esc(sim.anlegg) : "") + '</span></div>' +
+    '<div class="tallb konv"><b>' + tusen(nV) + '</b><span>vises på plan</span></div>' +
+    '<div class="tallb ny"><b>' + tusen(nVnx) + " av " + tusen(nNx) + '</b><span>NexUs-rader vises</span></div></div>';
+  h += '<p class="dim">Radene er ' + (R.fraSamlet ? "den samlede filen (SAP-eksporten + de konverterte NexUs-radene), slik PIMS ville fått den." : "SAP-eksporten. Konverter NexUs-filen for å få med de radene.") + "</p>";
+  const grunner = Array.from(new Set(Array.from(grunnNx.keys()).concat(Array.from(grunnSap.keys())))).sort((a, b) => (grunnNx.get(b) || 0) - (grunnNx.get(a) || 0) || (grunnSap.get(b) || 0) - (grunnSap.get(a) || 0));
+  if (grunner.length) {
+    h += '<p style="margin-top:8px"><b>Hva stopper radene som ikke vises?</b> En rad kan stoppe på flere betingelser.</p><table class="t"><thead><tr><th>Krav som ikke er oppfylt</th><th class="h">NexUs</th><th class="h">SAP</th></tr></thead><tbody>';
+    grunner.forEach(g => { h += '<tr><td title="' + esc(g) + '">' + esc(R.kort.get(g) || g) + '</td><td class="h">' + (grunnNx.get(g) ? tusen(grunnNx.get(g)) : "") + '</td><td class="h">' + (grunnSap.get(g) ? tusen(grunnSap.get(g)) : "") + "</td></tr>"; });
+    h += "</tbody></table>";
+  }
+  $("sim-res").innerHTML = h;
+
+  // mot PIMS-eksporten
+  $("s-sim-pims").hidden = !harP;
+  if (harP) {
+    const mangler = []; S.pims.nokler.forEach((v, k) => { if (!funnet.has(k)) mangler.push(v.nr); });
+    const nr = i => R.rader[i][0] + "-" + R.rader[i][1];
+    const perStatus = new Map(); bareSim.forEach(i => { const st = R.rader[i][M["Op System Status"]] || "(tom)"; perStatus.set(st, (perStatus.get(st) || 0) + 1); });
+    let q = "<p>" + esc(S.pims.navn) + " har <b>" + tusen(S.pims.n) + "</b> aktiviteter på planen.</p><table class=\"t\"><tbody>" +
+      "<tr><td>Vises i begge</td><td class=\"h\">" + begge + "</td></tr>" +
+      "<tr><td>Vises i simuleringen, men er ikke i PIMS</td><td class=\"h\">" + bareSim.length + "</td></tr>" +
+      "<tr><td>Er i PIMS, men skjult i simuleringen</td><td class=\"h\">" + barePims.length + "</td></tr>" +
+      "<tr><td>Er i PIMS, men finnes ikke blant radene</td><td class=\"h\">" + mangler.length + "</td></tr></tbody></table>";
+    if (bareSim.length) q += '<p style="margin-top:6px">Bare i simuleringen, fordelt på Op System Status: ' + Array.from(perStatus.entries()).sort((a, b) => b[1] - a[1]).map(([k, v]) => "<b>" + esc(k) + "</b> " + v).join(" · ") + ".</p>";
+    if (barePims.length) q += "<p>Bare i PIMS:</p><ul>" + barePims.slice(0, 8).map(i => "<li>" + esc(nr(i)) + ": " + esc(simHvorfor(i)) + "</li>").join("") + "</ul>";
+    if (mangler.length) q += '<p class="dim">Finnes ikke blant radene: ' + esc(mangler.slice(0, 10).join(", ")) + (mangler.length > 10 ? " …" : "") + "</p>";
+    if (!sim.anlegg) q += '<p class="dim">Velg anlegg i filterlinjen, ellers teller radene fra det andre anlegget som avvik.</p>';
+    $("sim-pims").innerHTML = q;
+  }
+
+  // rutenettet
+  const kol = [
+    { navn: "Vises på plan", px: 96, f: (r, i) => R.vises[i] ? "Ja" : "Nei" },
+    { navn: "Stopper på", px: 250, under: "krav som ikke er oppfylt", f: (r, i) => simHvorfor(i) }
+  ];
+  if (harP) kol.push({ navn: "I PIMS-eksporten", px: 118, under: "fasit", f: r => simIPims(r) ? "Ja" : "Nei" });
+  kol.push({ navn: "Kilde", px: 66, f: r => R.nx.has(r) ? "NexUs" : "SAP" }, { navn: "Activity No", px: 118, under: "Order + Activity", f: r => r[0] + "-" + r[1] });
+  [["System Status", "Op System Status"], ["OPUserStatus", "Order User Status"], ["Work Center", "Work Center"], ["Main Work Center", "Main Work Center"], ["Title", "Operation Short Text"],
+   ["Description", "Order Description"], ["Area", "Location"], ["Estimated Mhrs", "Work"], ["Early Start", "Earliest start date"], ["Early Finish", "Earliest finish date"], ["Plant", "Planning plant"]]
+    .forEach(([navn, m]) => { const c = M[m]; kol.push({ navn, under: "kol. " + BOKSTAV(c) + " " + m, px: Math.min(pxAv(MAAL[c].bredde), 300), h: MAAL[c].type !== "t", f: r => visMaal(r[c], c) }); });
+  kol.forEach(k => { k.bokstav = ""; });
+  if (!G.sim) G.sim = new Rutenett($("g-sim"), "sim");
+  G.sim.sett({
+    kol, n: R.rader.length,
+    celle: (i, c) => kol[c].f(R.rader[i], i),
+    ckls: (i, c) => c === 0 ? (R.vises[i] ? "ja" : "nei") : "",
+    ctt: () => "",
+    rkls: i => (R.nx.has(R.rader[i]) ? "nx " : "") + (harP && !!R.vises[i] !== simIPims(R.rader[i]) ? "avvik" : ""),
+    rnr: i => i + 1,
+    klikk: null
+  });
+  const antV = [["alle", "Alle", R.rader.length], ["vises", "Vises", nV], ["skjult", "Skjult", R.rader.length - nV]];
+  if (harP) antV.push(["avvik", "Avvik mot PIMS", nAvvik]);
+  if (sim.vis === "avvik" && !harP) sim.vis = "alle";
+  $("sim-valg").innerHTML = antV.map(([k, t, n]) => '<button type="button" data-simvis="' + k + '" class="' + (sim.vis === k ? "aktiv" : "") + '">' + t + " " + tusen(n) + "</button>").join("") +
+    '<span style="width:10px"></span>' + [["alle", "Alle kilder"], ["nexus", "NexUs " + tusen(nNx)], ["sap", "SAP " + tusen(R.rader.length - nNx)]].map(([k, t]) => '<button type="button" data-simkilde="' + k + '" class="' + (sim.kilde === k ? "aktiv" : "") + '">' + t + "</button>").join("");
+  simFilter();
+}
+
+function simFilter() {
+  const R = S.simres, g = G.sim, sim = S.sim; if (!R || !g || !g.kol.length) return;
+  const ord = S.filter.toLowerCase().split(/\s+/).filter(Boolean), harP = !!S.pims;
+  let idx = null;
+  if (ord.length || sim.vis !== "alle" || sim.kilde !== "alle") {
+    idx = [];
+    for (let i = 0; i < R.rader.length; i++) {
+      const r = R.rader[i], v = !!R.vises[i];
+      if (sim.vis === "vises" && !v) continue;
+      if (sim.vis === "skjult" && v) continue;
+      if (sim.vis === "avvik" && (!harP || v === simIPims(r))) continue;
+      if (sim.kilde === "nexus" && !R.nx.has(r)) continue;
+      if (sim.kilde === "sap" && R.nx.has(r)) continue;
+      if (ord.length) { const s = g.tekst(i); let ok = true; for (const o of ord) if (s.indexOf(o) < 0) { ok = false; break; } if (!ok) continue; }
+      idx.push(i);
+    }
+  }
+  g.velg(idx);
+  $("sim-tall").textContent = (idx ? tusen(idx.length) + " av " : "") + tusen(R.rader.length) + " rader";
+}
+
+function settVisning(v) {
+  S.visning = v;
+  document.querySelectorAll(".fane").forEach(b => b.classList.toggle("aktiv", b.dataset.vis === v));
+  const sim = v === "sim", skjult = $("side").dataset.skjult === "1";
+  $("ruter").hidden = sim; $("sim-ruter").hidden = !sim;
+  $("side").hidden = sim || skjult; $("sim-side").hidden = !sim || skjult;
+  if (sim) { $("sim-kode").value = S.sim.kode; kjorSim(); }
+  else Object.keys(G).forEach(k => { if (k !== "sim") G[k].tegn(true); });
+}
+
+/* ============================================================
+   13. Kobling til siden
+   ============================================================ */
+function init() {
+  $("slot-sap").addEventListener("click", () => $("fil-sap").click());
+  $("slot-ny").addEventListener("click", () => $("fil-ny").click());
+  $("fil-sap").addEventListener("change", e => { if (e.target.files[0]) lesFil(e.target.files[0], "sap"); e.target.value = ""; });
+  $("fil-ny").addEventListener("change", e => { if (e.target.files[0]) lesFil(e.target.files[0], "ny"); e.target.value = ""; });
+  $("slot-pims").addEventListener("click", () => $("fil-pims").click());
+  $("fil-pims").addEventListener("change", e => { if (e.target.files[0]) lesFil(e.target.files[0], "pims"); e.target.value = ""; });
+  document.querySelectorAll(".fane").forEach(b => b.addEventListener("click", () => settVisning(b.dataset.vis)));
+  // simuleringen: filterkode, anlegg, antatte verdier og utvalg
+  let tk = 0;
+  $("sim-kode").addEventListener("input", e => { clearTimeout(tk); tk = setTimeout(() => { S.sim.kode = e.target.value; S.sim.av = {}; lagre(); kjorSim(); }, 400); });
+  const simStd = () => { S.sim.kode = STD_FILTER; S.sim.av = {}; $("sim-kode").value = STD_FILTER; lagre(); kjorSim(); };
+  $("sim-std").addEventListener("click", simStd);
+  // av/på-knappene og datoene over simuleringen
+  $("sim-bar").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.bar === "std") { simStd(); return; }
+    if (b.dataset.bar === "paa") S.sim.av = {};
+    else if (b.dataset.av) { const nk = b.dataset.av.split(","), paa = nk.some(k => !S.sim.av[k]); nk.forEach(k => { if (paa) S.sim.av[k] = true; else delete S.sim.av[k]; }); }
+    else return;
+    lagre(); kjorSim();
+  });
+  $("sim-bar").addEventListener("focusout", e => { if (e.target.dataset && e.target.dataset.dato) setTimeout(tegnSimBar, 0); });
+  $("sim-bar").addEventListener("change", e => {
+    if (e.target.id === "sim-anlegg") { S.sim.anlegg = e.target.value; lagre(); kjorSim(); return; }
+    const d = e.target.dataset || {}; if (!d.dato) return;
+    if (simSettDato(d.dato, e.target.value)) { $("sim-kode").value = S.sim.kode; lagre(); kjorSim(); }
+  });
+  $("sim-felt").addEventListener("change", e => {
+    const d = e.target.dataset || {};
+    if (d.sim === "cnf") S.sim.cnf = e.target.value; else if (d.sim === "antatt") S.sim.antatt[d.navn] = e.target.value; else return;
+    lagre(); kjorSim();
+  });
+  $("sim-valg").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.simvis) S.sim.vis = b.dataset.simvis; else if (b.dataset.simkilde) S.sim.kilde = b.dataset.simkilde; else return;
+    $("sim-valg").querySelectorAll("button").forEach(x => { if (x.dataset.simvis) x.classList.toggle("aktiv", x.dataset.simvis === S.sim.vis); else x.classList.toggle("aktiv", x.dataset.simkilde === S.sim.kilde); });
+    simFilter();
+  });
+  // slipp filer hvor som helst: siden kjenner selv igjen hvilken som er hvilken
+  document.addEventListener("dragover", e => { e.preventDefault(); });
+  document.addEventListener("drop", async e => { e.preventDefault(); for (const f of Array.from(e.dataTransfer.files || [])) await lesFil(f, null); });
+  $("konv-knapp").addEventListener("click", () => kjorKonvertering(false));
+  $("last-knapp").addEventListener("click", lastNed);
+  $("flett").addEventListener("change", e => { S.flett = e.target.value; lagre(); if (S.konv) { flett(); tegnRapport(); if (S.visning === "sim") kjorSim(); } });
+  let tf = 0;
+  $("filter").addEventListener("input", e => { clearTimeout(tf); tf = setTimeout(() => { S.filter = e.target.value; brukFilter(); simFilter(); }, 180); });
+  $("side-knapp").addEventListener("click", () => { $("side").dataset.skjult = $("side").dataset.skjult === "1" ? "" : "1"; settVisning(S.visning); });
+  // regler: endring regner om med en gang
+  let tr = 0;
+  $("regler").addEventListener("input", e => {
+    const i = e.target; if (!i.dataset || !i.dataset.regel) return;
+    const r = S.regler[i.dataset.regel][i.dataset.navn]; r[i.dataset.felt] = i.value.trim().toUpperCase().split(/\s+/).filter(Boolean).join(" ");
+    delete r.ny;
+    const std = standardRegler()[i.dataset.regel][i.dataset.navn];
+    i.classList.toggle("endret", !std || std[i.dataset.felt] !== r[i.dataset.felt]);
+    lagre();
+    clearTimeout(tr); tr = setTimeout(() => { if (S.konv) kjorKonvertering(true); }, 250);
+  });
+  $("kopier-regler").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(reglerSomTekst()); meld("Reglene er kopiert. Lim dem inn der du vil.", "ok"); }
+    catch (e) { meld("Kunne ikke kopiere herfra. Merk tabellen og kopier for hånd.", "feil"); }
+  });
+  $("nullstill-regler").addEventListener("click", () => {
+    S.regler = standardRegler(); oppdagVerdier(); lagre(); tegnRegler();
+    if (S.konv) kjorKonvertering(true);
+    meld("Reglene er satt tilbake til standard.", "ok");
+  });
+  $("side").addEventListener("click", e => { const b = e.target.closest("[data-utvalg]"); if (b) settUtvalg(b.dataset.utvalg); });
+  $("felles").addEventListener("click", async e => {
+    const kn = e.target.closest("#endr-last"); if (!kn) return;
+    const d = new Date(), navn = "Endringer_SAP_til_NexUs_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx";
+    if (await lagreFil(navn, endringerSomXlsx())) meld(navn + ": " + tusen(S.konv.sml.linjer.length) + " endrede celler.", "ok");
+  });
+  // listen over byttede arbeidssentre: klikk på en rad viser den i rutene; kopier eller last ned
+  $("wc").addEventListener("click", async e => {
+    const kn = e.target.closest("button");
+    if (kn && kn.id === "wc-kopier") {
+      try { await navigator.clipboard.writeText(wcSomTekst()); meld("Listen er kopiert. Lim den inn i Excel.", "ok"); }
+      catch (x) { meld("Kunne ikke kopiere herfra. Bruk «Last ned listen».", "feil"); }
+    } else if (kn && kn.id === "wc-last") {
+      const d = new Date(), navn = "Arbeidssenter_C34_til_C36_" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + ".xlsx";
+      if (await lagreFil(navn, wcSomXlsx())) meld(navn + ": " + tusen(S.konv.wc.length) + " linjer.", "ok");
+    } else if (!kn) { const tr = e.target.closest("tr[data-nokkel]"); if (tr) velgNokkel(tr.dataset.nokkel, null); }
+  });
+  // «Stor»: vis bare én rute
+  document.querySelectorAll("[data-stor]").forEach(b => b.addEventListener("click", () => {
+    const r = $(b.dataset.stor), paa = !r.classList.contains("stor");
+    document.querySelectorAll(".rute").forEach(x => x.classList.remove("stor"));
+    document.querySelectorAll("[data-stor]").forEach(x => { x.textContent = "Stor"; });
+    $("ruter").classList.toggle("en-stor", paa);
+    if (paa) { r.classList.add("stor"); b.textContent = "Alle"; }
+  }));
+  // dra i skillet mellom to ruter
+  document.querySelectorAll(".skille").forEach(sk => sk.addEventListener("pointerdown", e => {
+    const synlige = Array.from(document.querySelectorAll(".rute")).filter(r => !r.hidden);
+    let over = sk.previousElementSibling, under = sk.nextElementSibling;
+    while (over && (over.hidden || !over.classList.contains("rute"))) over = over.previousElementSibling;
+    while (under && (under.hidden || !under.classList.contains("rute"))) under = under.nextElementSibling;
+    if (!over || !under) return;
+    synlige.forEach(r => { r.style.flexGrow = r.getBoundingClientRect().height; });
+    const y0 = e.clientY, h1 = over.getBoundingClientRect().height, h2 = under.getBoundingClientRect().height;
+    sk.setPointerCapture(e.pointerId);
+    const flytt = ev => { const d = Math.max(60 - h1, Math.min(h2 - 60, ev.clientY - y0)); over.style.flexGrow = h1 + d; under.style.flexGrow = h2 - d; };
+    const slutt = () => { sk.removeEventListener("pointermove", flytt); sk.removeEventListener("pointerup", slutt); sk.removeEventListener("pointercancel", slutt); };
+    sk.addEventListener("pointermove", flytt); sk.addEventListener("pointerup", slutt); sk.addEventListener("pointercancel", slutt);
+  }));
+  hent();
+  $("flett").value = S.flett; $("sim-kode").value = S.sim.kode;
+  tegnRegler(); tegnKart(); oppdaterKnapper();
+}
+// SAP-ruten og den konverterte har de samme 20 kolonnene og ruller sideveis sammen
+function koblSideveis() {
+  const par = [G.sap, G.konv].filter(Boolean);
+  par.forEach(g => { g.rullet = x => par.forEach(o => { if (o !== g && Math.abs(o.rot.scrollLeft - x) > 1) o.rot.scrollLeft = x; }); });
+}
+init();
+</script>
+</body>
+</html>
