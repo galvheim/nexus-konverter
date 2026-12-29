@@ -346,7 +346,7 @@ const KART = [
   { maal: "Order System Status", kilde: "Order System Status", slag: "verdi", note: "doble mellomrom ryddes" },
   { maal: "User Field 0", kilde: "User Field 0", slag: "lik", valgfri: true },
   // System finnes ikke i NexUs-eksporten. Det slås opp i SAP-eksporten: samme Functional Location har samme System (3 618 av 3 619).
-  { maal: "System", kilde: ["Order Functional Location", "Functional Location"], slag: "verdi", note: "slås opp i SAP-eksporten", valgfri: true },
+  { maal: "System", kilde: ["Order Functional Location", "Functional Location"], slag: "verdi", note: "System slås opp i SAP-eksporten på denne, ellers leses det ut av koden", valgfri: true },
   { maal: "Priority", kilde: "Priority", slag: "verdi", note: "regeltabellen Prioritet" }
 ];
 // NexUs-kolonner som ikke føres over, men som brukes til kontroll
@@ -667,7 +667,10 @@ function lastSap(navn, hode, rader) {
   data.forEach(r => { const f = r[cF]; if (!f) return; let m = flTell.get(f); if (!m) { m = new Map(); flTell.set(f, m); } const sy = r[cS] == null ? "" : r[cS]; m.set(sy, (m.get(sy) || 0) + 1); });
   const flSystem = new Map();
   flTell.forEach((m, f) => { let best = "", n = -1; m.forEach((v, k) => { if (v > n) { n = v; best = k; } }); flSystem.set(f, best); });
-  S.sap = { navn, rader: data, sumrad, nokler, flSystem };
+  // Mønstrene læres av SAP-eksporten selv: per anlegg og kodetype telles hvor ofte System er lik sifrene i koden
+  const flRegel = new Map();
+  flSystem.forEach((sy, f) => { const g = flGjett(f); if (!g) return; let r = flRegel.get(g[0]); if (!r) { r = { ok: 0, feil: 0 }; flRegel.set(g[0], r); } if (g[1] === sy) r.ok++; else r.feil++; });
+  S.sap = { navn, rader: data, sumrad, nokler, flSystem, flRegel };
   $("slot-sap").classList.add("lastet"); $("slot-sap-t").textContent = navn;
   $("sap-navn").textContent = navn;
   tegnSap();
@@ -687,6 +690,17 @@ function tegnSap() {
   });
   koblSideveis();
 }
+
+// System står ikke i NexUs-eksporten, men ofte i selve Functional Location-koden:
+//   1330-24FV 2001 (tag: to siffer først) · 1330-PA 40300 A (utstyr: bokstaver, så to siffer) · 1330-0400-PL-21-16062-… (linje: sifrene etter mediet)
+// Returnerer [nøkkel for mønsteret, System] eller null. Om mønsteret er til å stole på, avgjøres av SAP-eksporten (flRegel).
+function flGjett(fl) {
+  let m = /^(\d{4})-(\d\d)[A-Z]/.exec(fl); if (m) return [m[1] + " tag", m[2]];
+  m = /^(\d{4})-([A-Z]{1,3}) ?(\d\d)\d/.exec(fl); if (m) return [m[1] + " " + m[2], m[3]];
+  m = /^(\d{4})-\d{2,4}-[A-Z]{2}-(\d\d)-/.exec(fl); if (m) return [m[1] + " linje", m[2]];
+  return null;
+}
+const FL_MIN_ANTALL = 5, FL_MIN_TREFF = 0.95;   // mønsteret brukes når minst 5 Functional Location-er i SAP-eksporten har det, og minst 95 % av dem stemmer
 
 function lastNy(navn, hode, rader, ws) {
   const nk = hode.length;
@@ -821,8 +835,21 @@ function konverter() {
     // System: slås opp på Functional Location i SAP-eksporten
     const fl = o[M["Functional Location"]], cSy = M["System"];
     if (!fl) o[cSy] = "";
-    else if (!S.sap) { o[cSy] = ""; A("system-uten-sap", "varsel", "System kan ikke slås opp uten SAP-eksporten", "System finnes ikke i NexUs-eksporten og hentes fra SAP-eksporten. Last den inn og konverter på nytt.", i, null, cSy); }
-    else { const sy = S.sap.flSystem.get(fl); if (sy === undefined) { o[cSy] = ""; A("system-ukjent", "varsel", "System ikke funnet for Functional Location", "SAP-eksporten har ingen rad med samme Functional Location, så System står tom på disse radene.", i, fl, cSy); } else o[cSy] = sy; }
+    else if (!S.sap) { o[cSy] = ""; A("system-uten-sap", "varsel", "System kan ikke slås opp uten SAP-eksporten", "Functional Location er ført over. System finnes ikke i NexUs-eksporten og hentes fra SAP-eksporten. Last den inn og konverter på nytt.", i, null, cSy); }
+    else {
+      const sy = S.sap.flSystem.get(fl);
+      if (sy !== undefined) o[cSy] = sy;
+      else {
+        const g = flGjett(fl), rg = g ? S.sap.flRegel.get(g[0]) : null;
+        if (rg && rg.ok >= FL_MIN_ANTALL && rg.ok / (rg.ok + rg.feil) >= FL_MIN_TREFF) {
+          o[cSy] = g[1];
+          A("system-utledet", "info", "System lest ut av Functional Location-koden", "Functional Location er ført over, men SAP-eksporten har ingen rad med akkurat den, så System kan ikke slås opp. Sifrene i koden er brukt i stedet (1330-PA 40300 A gir 40). Det gjøres bare for kodetyper der det stemmer på minst 95 % av Functional Location-ene i SAP-eksporten.", i, fl + " → " + g[1], cSy);
+        } else {
+          o[cSy] = "";
+          A("system-ukjent", "varsel", "System mangler (Functional Location er ført over)", "Functional Location står i kolonne P. System (kolonne S) finnes ikke i NexUs-eksporten og hentes fra en SAP-rad med samme Functional Location. For disse finnes ingen slik rad, og koden følger ikke et mønster det er trygt å lese System ut av. System står tom.", i, fl, cSy);
+        }
+      }
+    }
 
     // Work: tall i timer
     let w = g("Work");
@@ -1133,7 +1160,7 @@ function tegnIgnorert() {
 function tegnKart() {
   let h = '<table class="t"><thead><tr><th></th><th>SAP-kolonne</th><th>Kilde i NexUs</th><th></th></tr></thead><tbody>';
   KART.forEach((k, mi) => {
-    const mangler = S.ny ? S.ny.kilde[mi] < 0 : !!k.valgfri;
+    const mangler = S.ny ? S.ny.kilde[mi] < 0 : false;
     const slag = mangler ? "tom" : k.slag;
     const navn = { lik: "kopiert", navn: "nytt navn", verdi: "oversatt", tom: "ingen kilde" }[slag];
     h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">finnes ikke i eksporten</span>' : esc(S.ny ? S.ny.hode[S.ny.kilde[mi]] : [].concat(k.kilde)[0])) +
