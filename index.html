@@ -352,8 +352,9 @@ function standardRegler() {
     // Operation Subphase (per operasjon) -> Op System Status
     status: {
       "In Planning":         { n: "CRTD" },
-      "In Preparation":      { n: "REL" },
-      "Ready to Schedule":   { n: "REL" },
+      // Under forberedelse og klar for planlegging er ikke frigitt for arbeid: CRTD, ikke REL (besluttet 29.12.2026)
+      "In Preparation":      { n: "CRTD" },
+      "Ready to Schedule":   { n: "CRTD" },
       "Ready for Execution": { n: "REL" },
       "Work in Execution":   { n: "REL" },
       "Work Paused":         { n: "REL" },
@@ -420,6 +421,7 @@ function hent() {
   // før versjon 2 ble alle verdier lagret, også standardene: den gamle standarden «PLAN» på TECO-ordrer skal ikke overleve
   if (d.v !== 2 && r.ordre && r.ordre["Technically Completed"] === "PLAN") delete r.ordre["Technically Completed"];
   // ... og tomme felt var «ingen regel ennå», ikke et valg: de skal ikke overstyre en regel som har kommet til siden
+  if (d.v !== 2 && r.status) ["In Preparation", "Ready to Schedule"].forEach(k => { if (r.status[k] === "REL") delete r.status[k]; });
   if (d.v !== 2) ["status", "prio"].forEach(gr => Object.keys(r[gr] || {}).forEach(k => { if (r[gr][k] === "") delete r[gr][k]; }));
   Object.keys(r.status || {}).forEach(k => { if (str(r.status[k])) { if (!R.status[k]) R.status[k] = { n: "" }; R.status[k].n = r.status[k]; } });
   Object.keys(r.ordre || {}).forEach(k => { if (str(r.ordre[k])) { if (!R.ordre[k]) R.ordre[k] = { v: "" }; R.ordre[k].v = r.ordre[k]; } });
