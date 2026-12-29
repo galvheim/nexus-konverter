@@ -103,7 +103,13 @@ table.g td.k-tom { background: repeating-linear-gradient(135deg, #fbe9e7 0 5px, 
 table.g td.m { box-shadow: inset 0 -2px 0 var(--varsel); }
 table.g td.mf { box-shadow: inset 0 -2px 0 var(--feil); background: var(--feil-bg); }
 table.g tr.sum td { background: var(--sum); font-weight: 600; }
-table.g tr.valgt td { background: var(--valgt); }
+table.g tr.valgt td { background: var(--valgt); box-shadow: inset 0 1px 0 #d9a400, inset 0 -1px 0 #d9a400; }
+table.g tr.ao td { background: #fff8e0; }
+table.g tr.ao td.nr { background: #fbeab0; }
+.rhode .vm { min-width: 0; flex-shrink: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 3px; padding: 1px 7px; font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.rhode .vm.her { background: #f2c94c; color: var(--ink); font-weight: 600; }
+.rhode .vm.ao { background: #fbeab0; color: var(--ink); }
+.rhode .vm.mangler { background: var(--panel); color: var(--dim); border: 1px dashed var(--line); }
 table.g tr.valgt td.nr { background: #f2c94c; color: var(--ink); }
 table.g tbody tr:hover td:not(.nr) { filter: brightness(.96); }
 table.g tr.luft td { border: 0; padding: 0; height: auto; }
@@ -228,19 +234,19 @@ table.g tr.nx td.nr { background: var(--ny-bg); color: var(--ny); font-weight: 6
 <main class="flate">
   <div class="ruter" id="ruter">
     <div class="rute sap" id="r-sap">
-      <div class="rhode"><span class="merke">1 · SAP-eksport</span><span class="navn" id="sap-navn">Låst format, fasit</span><span class="tall" id="sap-tall"></span><span class="fyll"></span><button class="knapp liten" data-stor="r-sap" type="button" title="Vis bare denne ruten">Stor</button></div>
+      <div class="rhode"><span class="merke">1 · SAP-eksport</span><span class="navn" id="sap-navn">Låst format, fasit</span><span class="tall" id="sap-tall"></span><span class="vm" id="vm-sap" hidden></span><span class="fyll"></span><button class="knapp liten" data-stor="r-sap" type="button" title="Vis bare denne ruten">Stor</button></div>
       <div class="rull" id="g-sap"><div class="tom-rute">Last inn den vanlige <b>SAP-eksporten</b> (den dere sender videre hver dag). Den vises her uendret, med alle rader.</div></div>
     </div>
     <div class="skille" id="sk-1" hidden></div>
     <div class="rute konv" id="r-konv" hidden>
-      <div class="rhode"><span class="merke">Konvertert</span><span class="navn">NexUs i SAP-format</span><span class="tall" id="konv-tall"></span>
+      <div class="rhode"><span class="merke">Konvertert</span><span class="navn">NexUs i SAP-format</span><span class="tall" id="konv-tall"></span><span class="vm" id="vm-konv" hidden></span>
         <span class="forkl"><span class="brikke lik">kopiert</span><span class="brikke navn">nytt kolonnenavn</span><span class="brikke verdi">verdi oversatt</span><span class="brikke tom">ingen kilde</span></span>
         <span class="fyll"></span><button class="knapp liten" data-stor="r-konv" type="button" title="Vis bare denne ruten">Stor</button></div>
       <div class="rull" id="g-konv"></div>
     </div>
     <div class="skille" id="sk-2"></div>
     <div class="rute ny" id="r-ny">
-      <div class="rhode"><span class="merke">2 · NexUs</span><span class="navn" id="ny-navn">S/4HANA, slik den kommer</span><span class="tall" id="ny-tall"></span><span class="fyll"></span><button class="knapp liten" data-stor="r-ny" type="button" title="Vis bare denne ruten">Stor</button></div>
+      <div class="rhode"><span class="merke">2 · NexUs</span><span class="navn" id="ny-navn">S/4HANA, slik den kommer</span><span class="tall" id="ny-tall"></span><span class="vm" id="vm-ny" hidden></span><span class="fyll"></span><button class="knapp liten" data-stor="r-ny" type="button" title="Vis bare denne ruten">Stor</button></div>
       <div class="rull" id="g-ny"><div class="tom-rute">Last inn eksporten fra <b>NexUs</b> («Maintenance Orders and Operations»). Kolonner som ikke får plass i SAP-formatet, vises grå.</div></div>
     </div>
   </div>
@@ -540,13 +546,13 @@ class Rutenett {
     ut.push('<tr class="luft" style="height:' + (n - t) * RH + 'px"><td colspan="' + nk + '"></td></tr>');
     this.tb.innerHTML = ut.join("");
   }
-  // rull til raden med denne indeksen, hvis den er blant de viste
+  // Ruller raden med denne indeksen til midten av ruten (under den faste overskriften). false = raden er ikke blant de viste.
   visRad(i) {
     const p = this.idx ? this.idx.indexOf(i) : i;
-    if (p < 0 || p >= this.antall()) { this.tegn(true); return; }
-    const topp = p * RH, h = this.rot.clientHeight;
-    if (topp < this.rot.scrollTop || topp > this.rot.scrollTop + h - 80) this.rot.scrollTop = Math.max(0, topp - Math.floor(h / 3));
-    this.tegn(true);
+    if (p < 0 || p >= this.antall()) { this.tegn(true); return false; }
+    const hode = this.th.offsetHeight || 46, h = this.rot.clientHeight;
+    this.rot.scrollTop = Math.max(0, Math.round(p * RH + RH / 2 - (h - hode) / 2));
+    this.tegn(true); return true;
   }
 }
 function pxAv(bredde) { return Math.max(56, Math.round(bredde * 7.2 + 14)); }
@@ -673,7 +679,7 @@ function tegnSap() {
     kol: MAAL.map((m, c) => ({ navn: m.navn, bokstav: BOKSTAV(c), px: pxAv(m.bredde), h: m.type !== "t" })),
     n: s.rader.length + av,
     celle: (i, c) => visMaal(i < av ? s.sumrad[c] : s.rader[i - av][c], c),
-    rkls: i => i < av ? "sum" : (S.valgt && s.rader[i - av][0] + "|" + s.rader[i - av][1] === S.valgt ? "valgt" : ""),
+    rkls: i => i < av ? "sum" : !S.valgt ? "" : s.rader[i - av][0] + "|" + s.rader[i - av][1] === S.valgt ? "valgt" : s.rader[i - av][0] === S.valgtAo ? "ao" : "",
     rnr: i => i + 2,
     klikk: i => { if (i >= av) velgNokkel(s.rader[i - av][0] + "|" + s.rader[i - av][1], "sap"); }
   });
@@ -743,7 +749,7 @@ function tegnNy() {
     }),
     n: s.rader.length,
     celle: (i, c) => nyVis(s.rader[i][c], c),
-    rkls: i => S.valgt && nyNokkel(i) === S.valgt ? "valgt" : "",
+    rkls: i => { if (!S.valgt) return ""; const nk = nyNokkel(i); return nk === S.valgt ? "valgt" : nk.split("|")[0] === S.valgtAo ? "ao" : ""; },
     rnr: i => i + 2,
     klikk: i => velgNokkel(nyNokkel(i), "ny")
   });
@@ -941,7 +947,7 @@ function tegnKonv() {
     celle: (i, c) => visMaal(i === 0 ? sumrad[c] : k.rader[i - 1][c], c),
     ckls: (i, c) => { if (i === 0) return ""; const m = k.merk.get(i - 1); return m && m[c] ? (m[c].nivaa === "feil" ? "mf" : "m") : ""; },
     ctt: (i, c) => { if (i === 0) return ""; const m = k.merk.get(i - 1); return m && m[c] ? m[c].tekst : ""; },
-    rkls: i => i === 0 ? "sum" : (S.valgt && k.rader[i - 1][0] + "|" + k.rader[i - 1][1] === S.valgt ? "valgt" : ""),
+    rkls: i => i === 0 ? "sum" : !S.valgt ? "" : k.rader[i - 1][0] + "|" + k.rader[i - 1][1] === S.valgt ? "valgt" : k.rader[i - 1][0] === S.valgtAo ? "ao" : "",
     rnr: i => i + 2,
     klikk: i => { if (i > 0) velgNokkel(k.rader[i - 1][0] + "|" + k.rader[i - 1][1], "konv"); }
   });
@@ -1200,7 +1206,7 @@ function brukFilter() {
   kjor(G.sap, S.sap && S.sap.sumrad ? 1 : 0, null);
   kjor(G.ny, 0, S.utvalg ? S.utvalg.rader : null);
   if (S.konv) kjor(G.konv, 1, S.utvalg ? S.utvalg.rader.map(i => i + 1) : null);
-  tall();
+  tall(); valgMerker();
 }
 function tall() {
   const en = (g, id, n, ekstra) => { if (!g || !g.kol.length) return; const vist = g.idx ? g.idx.length : n; $(id).textContent = (g.idx ? tusen(vist) + " av " : "") + tusen(n) + " rader · " + g.kol.length + " kolonner" + (ekstra || ""); };
@@ -1209,17 +1215,42 @@ function tall() {
   if (S.konv) en(G.konv, "konv-tall", S.konv.rader.length, " · sum Work " + nf1.format(S.konv.sum));
 }
 
-// Klikk på en rad: samme ordre og operasjon merkes og rulles fram i de andre rutene
+// Klikk på en rad i en av de tre rutene: samme ordre og operasjon merkes i alle rutene og rulles til midten av hver.
+// Finnes ikke operasjonen i en rute, men ordren gjør det, rulles det til ordren (resten av AO-en er svakt merket).
+const aoForst = o => o.aoForst || (o.aoForst = (() => { const m = new Map(); o.rader.forEach((r, i) => { if (!m.has(r[0])) m.set(r[0], i); }); return m; })());
+function valgIRute(navn) {
+  const med = (j, a, off) => ({ rad: j === undefined ? undefined : j + off, ao: a === undefined ? undefined : a + off });
+  if (navn === "sap") return S.sap && G.sap ? med(S.sap.nokler.get(S.valgt), aoForst(S.sap).get(S.valgtAo), S.sap.sumrad ? 1 : 0) : null;
+  if (navn === "konv") return S.konv && G.konv ? med(S.konv.nokler.get(S.valgt), aoForst(S.konv).get(S.valgtAo), 1) : null;
+  if (!S.ny || !G.ny) return null;
+  if (S.konv) return med(S.konv.nokler.get(S.valgt), aoForst(S.konv).get(S.valgtAo), 0);   // de konverterte radene står i samme rekkefølge som NexUs-filen
+  let j, a;
+  for (let i = 0; i < S.ny.rader.length && j === undefined; i++) { const nk = nyNokkel(i); if (nk === S.valgt) j = i; else if (a === undefined && nk.split("|")[0] === S.valgtAo) a = i; }
+  return med(j, a, 0);
+}
+const radVises = (g, i) => i !== undefined && (!g.idx || g.idx.indexOf(i) >= 0);
+// Merket i rutehodet: hvilken operasjon som er valgt, og om den finnes i denne ruten
+function valgMerker() {
+  ["sap", "konv", "ny"].forEach(navn => {
+    const el = $("vm-" + navn), v = S.valgt ? valgIRute(navn) : null;
+    if (!v) { el.hidden = true; return; }
+    const g = G[navn], nr = S.valgt.replace("|", "-");
+    let kl = "mangler", t = nr + " finnes ikke her";
+    if (radVises(g, v.rad)) { kl = "her"; t = nr; }
+    else if (v.rad !== undefined) t = nr + " er skjult av filteret";
+    else if (radVises(g, v.ao)) { kl = "ao"; t = nr + " finnes ikke her, men AO-en gjør det"; }
+    el.className = "vm " + kl; el.textContent = t; el.title = "Klikk her, på raden en gang til, eller trykk Esc for å fjerne markeringen"; el.hidden = false;
+  });
+}
 function velgNokkel(nk, fra) {
-  S.valgt = S.valgt === nk ? null : nk;
-  const av = S.sap && S.sap.sumrad ? 1 : 0;
-  if (G.sap && S.sap) { const j = S.valgt ? S.sap.nokler.get(S.valgt) : undefined; if (j !== undefined && fra !== "sap") G.sap.visRad(j + av); else G.sap.tegn(true); }
-  if (S.konv && G.konv) { const j = S.valgt ? S.konv.nokler.get(S.valgt) : undefined; if (j !== undefined && fra !== "konv") G.konv.visRad(j + 1); else G.konv.tegn(true); }
-  if (G.ny && S.ny) {
-    let j;
-    if (S.valgt) { if (S.konv) j = S.konv.nokler.get(S.valgt); else for (let i = 0; i < S.ny.rader.length; i++) if (nyNokkel(i) === S.valgt) { j = i; break; } }
-    if (j !== undefined && fra !== "ny") G.ny.visRad(j); else G.ny.tegn(true);
-  }
+  S.valgt = S.valgt === nk ? null : nk; S.valgtAo = S.valgt ? S.valgt.split("|")[0] : null;
+  ["sap", "konv", "ny"].forEach(navn => {
+    const g = G[navn]; if (!g || !g.kol.length) return;
+    const v = S.valgt ? valgIRute(navn) : null;
+    const til = !v || navn === fra ? undefined : radVises(g, v.rad) ? v.rad : radVises(g, v.ao) ? v.ao : undefined;
+    if (til === undefined) g.tegn(true); else g.visRad(til);
+  });
+  valgMerker();
 }
 
 function settUtvalg(id) {
@@ -1789,6 +1820,8 @@ function init() {
     $("sim-valg").querySelectorAll("button").forEach(x => { if (x.dataset.simvis) x.classList.toggle("aktiv", x.dataset.simvis === S.sim.vis); else x.classList.toggle("aktiv", x.dataset.simkilde === S.sim.kilde); });
     simFilter();
   });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && S.valgt && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) velgNokkel(S.valgt, null); });
+  ["sap", "konv", "ny"].forEach(n => $("vm-" + n).addEventListener("click", () => { if (S.valgt) velgNokkel(S.valgt, null); }));
   // slipp filer hvor som helst: siden kjenner selv igjen hvilken som er hvilken
   document.addEventListener("dragover", e => { e.preventDefault(); });
   document.addEventListener("drop", async e => { e.preventDefault(); for (const f of Array.from(e.dataTransfer.files || [])) await lesFil(f, null); });
