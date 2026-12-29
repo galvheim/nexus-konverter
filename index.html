@@ -344,7 +344,8 @@ const KART = [
   // SAP-filens Functional Location er ordrens (lik på 37 av 37 felles rader), ikke operasjonens
   { maal: "Functional Location", kilde: ["Order Functional Location", "Functional Location"], slag: "navn", valgfri: true },
   { maal: "Order System Status", kilde: "Order System Status", slag: "verdi", note: "doble mellomrom ryddes" },
-  { maal: "User Field 0", kilde: "User Field 0", slag: "lik", valgfri: true },
+  // User Field 0 holdt koden for Plan Baseline i gammel SAP. Den finnes ikke i NexUs og skal stå tom (besluttet 29.12.2026), uten advarsel.
+  { maal: "User Field 0", kilde: "User Field 0", slag: "lik", valgfri: true, tomOk: "står tom med vilje: koden for Plan Baseline finnes ikke i NexUs" },
   // System heter «Plant Section» i NexUs (lik på 763 av 763 rader der Functional Location finnes i SAP-eksporten, og på 37 av 37 felles rader).
   // Er kolonnen ikke med i eksporten, slås System opp i SAP-eksporten på Functional Location, ellers leses det ut av koden.
   { maal: "System", kilde: ["Plant Section", "Order Functional Location", "Functional Location"], slag: "navn", valgfri: true,
@@ -938,7 +939,7 @@ function konverter() {
     avvik.set(a.id, a);
   }
   // målkolonner uten kilde
-  const uten = KART.filter((k, mi) => K[mi] < 0 && k.valgfri).map(k => k.maal);
+  const uten = KART.filter((k, mi) => K[mi] < 0 && k.valgfri && !k.tomOk).map(k => k.maal);
   if (uten.length) avvik.set("uten-kilde", { id: "uten-kilde", nivaa: "varsel", tittel: "Kolonner uten kilde i NexUs: " + uten.join(", "), forkl: "Kolonnene finnes ikke i NexUs-eksporten og står tomme på alle rader. Kan de legges til i eksporten fra NexUs, tas de med automatisk.", rader: [], eks: new Map(), alle: true });
   avvik.set("bare-plan", { id: "bare-plan", nivaa: "info", tittel: "Order User Status er bare PLAN eller tom", forkl: "SAP-eksporten har flere ord, for eksempel «RDOP PLAN MLTI». Her settes bare det PIMS-filteret ser etter. De andre ordene har ingen kilde i NexUs.", rader: [], eks: new Map(), alle: true });
 
@@ -981,8 +982,8 @@ function tegnKonv() {
     kol: MAAL.map((m, c) => {
       const kk = KART[c], ki = ny.kilde[c];
       return { navn: m.navn, bokstav: BOKSTAV(c), px: pxAv(m.bredde), h: m.type !== "t", kls: "k-" + slag[c], ckl: slag[c] === "lik" ? "" : "k-" + slag[c],
-        under: ki < 0 ? "ingen kilde" : "← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " · " + kartNote(kk, ny.hode[ki]) : ""),
-        tittel: m.navn + (ki < 0 ? ": ingen kilde i NexUs" : " ← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " (" + kartNote(kk, ny.hode[ki]) + ")" : "")) };
+        under: ki < 0 ? (kk.tomOk ? "står tom" : "ingen kilde") : "← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " · " + kartNote(kk, ny.hode[ki]) : ""),
+        tittel: m.navn + (ki < 0 ? ": " + (kk.tomOk || "ingen kilde i NexUs") : " ← " + ny.hode[ki] + (kartNote(kk, ny.hode[ki]) ? " (" + kartNote(kk, ny.hode[ki]) + ")" : "")) };
     }),
     n: k.rader.length + 1,
     celle: (i, c) => visMaal(i === 0 ? sumrad[c] : k.rader[i - 1][c], c),
@@ -1176,7 +1177,7 @@ function tegnKart() {
     const kNavn = S.ny && !mangler ? S.ny.hode[S.ny.kilde[mi]] : [].concat(k.kilde)[0], note = kartNote(k, kNavn);
     const slag = mangler ? "tom" : kartSlag(k, kNavn);
     const navn = { lik: "kopiert", navn: "nytt navn", verdi: "oversatt", tom: "ingen kilde" }[slag];
-    h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">finnes ikke i eksporten</span>' : esc(kNavn)) +
+    h += '<tr><td class="dim">' + BOKSTAV(mi) + "</td><td>" + esc(k.maal) + "</td><td>" + (mangler ? '<span class="dim">' + esc(k.tomOk || "finnes ikke i eksporten") + "</span>" : esc(kNavn)) +
       (note && !mangler ? '<br><span class="dim">' + esc(note) + "</span>" : "") + (k.antatt && !mangler ? '<br><span class="brikke antatt" title="' + esc(k.antatt) + '">antatt</span>' : "") +
       '</td><td><span class="brikke ' + slag + '">' + navn + "</span></td></tr>";
   });
